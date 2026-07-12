@@ -41,7 +41,7 @@ Local filenames and absolute paths are sensitive metadata. At most 20 scan snaps
 
 ### npm
 
-`npm audit --audit-level=high` completed with zero vulnerabilities across 263 audited packages.
+`npm audit --audit-level=high` completed with zero vulnerabilities in the locked dependency graph.
 
 ### Rust
 
