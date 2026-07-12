@@ -1,0 +1,40 @@
+[package]
+name = "filenest"
+version = "0.1.0"
+description = "Privacy-first, reversible desktop file organization"
+authors = ["Zaid Al Asali"]
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/ZaidNAlAsali/filenest"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+# The `_lib` suffix may seem redundant but it is necessary
+# to make the lib name unique and wouldn't conflict with the bin name.
+# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+name = "filenest_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2.0.18"
+chrono = { version = "0.4.45", features = ["serde"] }
+uuid = { version = "1.23.4", features = ["v4", "serde"] }
+walkdir = "2.5.0"
+blake3 = "1.8.5"
+rayon = "1.12.0"
+rusqlite = { version = "0.40.1", features = ["bundled"] }
+dirs = "6.0.0"
+parking_lot = "0.12.5"
+tauri-plugin-dialog = "2.7.1"
+
+[dev-dependencies]
+filetime = "0.2.29"
+tempfile = "3.27.0"
+
