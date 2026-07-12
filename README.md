@@ -129,7 +129,7 @@ CI runs on Windows and verifies:
 - Synthetic benchmark smoke test
 - Tauri NSIS installer build and artifact upload
 
-The local 0.1.0 release verification passed **16 Rust tests** and **6 frontend tests**. Frontend coverage measured **94.00% of lines**. Tauri command wrappers and rare filesystem failure branches keep aggregate Rust coverage lower, so no blanket backend coverage claim is made.
+The local 0.1.0 release verification passed **16 Rust tests** and **7 frontend tests**. Frontend coverage measured **93.12% of lines**. Tauri command wrappers and rare filesystem failure branches keep aggregate Rust coverage lower, so no blanket backend coverage claim is made.
 
 ## Repository map
 

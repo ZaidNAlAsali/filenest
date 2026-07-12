@@ -1,10 +1,10 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { demoFolders, demoScan } from "../lib/demo";
 import { demoJournal, demoPlan, demoSearchHits, demoSettings } from "../lib/demoOperational";
-import { saveSettings } from "../lib/bridge";
+import { getLatestScan, isDesktopRuntime, saveSettings } from "../lib/bridge";
 import { Dashboard } from "./Dashboard";
 
 vi.mock("../lib/bridge", () => ({
@@ -19,6 +19,7 @@ vi.mock("../lib/bridge", () => ({
   getKnownFolders: vi.fn(async () => demoFolders),
   getLatestScan: vi.fn(async () => demoScan),
   getSettings: vi.fn(async () => demoSettings),
+  isDesktopRuntime: vi.fn(() => false),
   listActivity: vi.fn(async () => demoJournal),
   runScan: vi.fn(async () => demoScan),
   saveSettings: vi.fn(async () => undefined),
@@ -27,6 +28,24 @@ vi.mock("../lib/bridge", () => ({
 }));
 
 describe("Dashboard", () => {
+  afterEach(() => {
+    vi.mocked(isDesktopRuntime).mockReturnValue(false);
+    vi.mocked(getLatestScan).mockResolvedValue(demoScan);
+  });
+
+  it("does not present fictional scan results in the packaged desktop before a first scan", async () => {
+    vi.mocked(isDesktopRuntime).mockReturnValue(true);
+    vi.mocked(getLatestScan).mockResolvedValueOnce(null);
+
+    await act(async () => {
+      render(<Dashboard />);
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("heading", { name: "Choose folders to begin" })).toBeInTheDocument();
+    expect(screen.queryByText("6.8 GB")).not.toBeInTheDocument();
+  });
+
   it("shows local-only storage insights and navigates to duplicate review", async () => {
     const user = userEvent.setup();
     render(<Dashboard />);
