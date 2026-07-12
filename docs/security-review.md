@@ -62,7 +62,7 @@ Artifact evidence for the locally built 0.1.1 installer:
 - SHA-256: `6d2d0b9c69b31ccc9bfff82a766f2b65ce8f737f8fcd591a05c9cc8c1f9d515b`
 - Authenticode: not signed
 
-The hash is specific to that local build and is not claimed for later CI or release artifacts.
+The checksum identifies the locally verified installer attached to the 0.1.1 release. CI artifacts are built independently and may differ byte-for-byte.
 
 ## Independent review response
 
