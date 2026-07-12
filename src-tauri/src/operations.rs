@@ -1,4 +1,4 @@
-use std::{collections::HashSet, fs, io::Write, path::Path};
+use std::{collections::HashSet, fs, path::Path};
 
 use crate::{
     error::{FileNestError, Result},
@@ -89,8 +89,8 @@ fn execute_action(
         }
     };
 
-    let result = preflight(action)
-        .and_then(|()| move_verified(&action.source, &action.destination, &action.expected_hash));
+    let result =
+        preflight(action).and_then(|()| move_same_volume(&action.source, &action.destination));
     match result {
         Ok(()) => store
             .update_journal(&journal.id, OperationStatus::Completed, None)
@@ -182,72 +182,51 @@ fn validate_destination_ancestor(root: &Path, destination: &Path) -> Result<()> 
     Ok(())
 }
 
-fn move_verified(source: &Path, destination: &Path, expected_hash: &str) -> Result<()> {
-    if destination.exists() {
-        return Err(FileNestError::Conflict(
-            "The destination is occupied".to_string(),
-        ));
-    }
-    let parent = destination.parent().ok_or_else(|| {
-        FileNestError::InvalidRequest("The destination has no parent folder".to_string())
-    })?;
-    fs::create_dir_all(parent)?;
-
-    if fs::rename(source, destination).is_ok() {
-        if hash_file(destination)? == expected_hash {
-            return Ok(());
-        }
-        let _ = fs::rename(destination, source);
-        return Err(FileNestError::Integrity(
-            "The moved file did not match its preflight hash".to_string(),
+fn move_same_volume(source: &Path, destination: &Path) -> Result<()> {
+    #[cfg(not(windows))]
+    {
+        let _ = (source, destination);
+        return Err(FileNestError::InvalidRequest(
+            "File mutation is release-supported only on Windows".to_string(),
         ));
     }
 
-    let temporary = parent.join(format!(
-        ".{}.{}.filenest-partial",
-        destination
-            .file_name()
-            .map(|value| value.to_string_lossy())
-            .unwrap_or_default(),
-        uuid::Uuid::new_v4()
-    ));
-    let copy_result = (|| -> Result<()> {
-        let mut input = fs::File::open(source)?;
-        let mut output = fs::OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .open(&temporary)?;
-        std::io::copy(&mut input, &mut output)?;
-        output.flush()?;
-        output.sync_all()?;
-        if hash_file(&temporary)? != expected_hash {
-            return Err(FileNestError::Integrity(
-                "The copied file did not match its preflight hash".to_string(),
+    #[cfg(windows)]
+    {
+        if destination.exists() {
+            return Err(FileNestError::Conflict(
+                "The destination is occupied".to_string(),
             ));
         }
-        fs::rename(&temporary, destination)?;
-        if let Err(error) = fs::remove_file(source) {
-            let _ = fs::remove_file(destination);
-            return Err(FileNestError::Io(error));
-        }
-        Ok(())
-    })();
-    if copy_result.is_err() {
-        let _ = fs::remove_file(&temporary);
+        let parent = destination.parent().ok_or_else(|| {
+            FileNestError::InvalidRequest("The destination has no parent folder".to_string())
+        })?;
+        fs::create_dir_all(parent)?;
+        fs::rename(source, destination).map_err(|error| {
+            if error.raw_os_error() == Some(17) {
+                FileNestError::InvalidRequest(
+                    "Cross-volume moves are not supported because FileNest will not risk a non-atomic delete".to_string(),
+                )
+            } else {
+                FileNestError::Io(error)
+            }
+        })
     }
-    copy_result
 }
 
 pub fn undo_operation(store: &Store, journal_id: &str) -> Result<JournalEntry> {
     let entry = store.journal_entry(journal_id)?.ok_or_else(|| {
         FileNestError::InvalidRequest("The requested operation was not found".to_string())
     })?;
-    if entry.status != OperationStatus::Completed {
+    if !matches!(
+        entry.status,
+        OperationStatus::Completed | OperationStatus::RevertFailed
+    ) {
         return Err(FileNestError::InvalidRequest(
             "Only completed operations can be undone".to_string(),
         ));
     }
-    let result = (|| -> Result<()> {
+    let validation = (|| -> Result<()> {
         validate_recorded_scope(&entry)?;
         if entry.source.exists() {
             return Err(FileNestError::Conflict(
@@ -264,13 +243,24 @@ pub fn undo_operation(store: &Store, journal_id: &str) -> Result<JournalEntry> {
                 "The moved file changed after cleanup, so undo was stopped".to_string(),
             ));
         }
-        move_verified(&entry.destination, &entry.source, &entry.expected_hash)
+        Ok(())
     })();
-    match result {
+    if let Err(error) = validation {
+        let message = error.to_string();
+        let _ = store.update_journal(journal_id, OperationStatus::Completed, Some(&message));
+        return Err(error);
+    }
+
+    store.update_journal(
+        journal_id,
+        OperationStatus::Reverting,
+        Some("Undo is in progress"),
+    )?;
+    match move_same_volume(&entry.destination, &entry.source) {
         Ok(()) => store.update_journal(journal_id, OperationStatus::Reverted, None),
         Err(error) => {
             let message = error.to_string();
-            let _ = store.update_journal(journal_id, OperationStatus::RevertFailed, Some(&message));
+            let _ = store.update_journal(journal_id, OperationStatus::Completed, Some(&message));
             Err(error)
         }
     }
@@ -278,40 +268,72 @@ pub fn undo_operation(store: &Store, journal_id: &str) -> Result<JournalEntry> {
 
 pub fn recover_pending(store: &Store) -> Result<Vec<JournalEntry>> {
     let mut recovered = Vec::new();
-    for entry in store.pending_journal()? {
+    for entry in store.reconcilable_journal()? {
         if let Err(error) = validate_recorded_scope(&entry) {
+            let status = if entry.status == OperationStatus::Reverting {
+                OperationStatus::RevertFailed
+            } else {
+                OperationStatus::Failed
+            };
             recovered.push(store.update_journal(
                 &entry.id,
-                OperationStatus::Failed,
+                status,
                 Some(&format!(
                     "Recovery rejected an unsafe journal scope: {error}"
                 )),
             )?);
             continue;
         }
-        let (status, message) = match (entry.source.exists(), entry.destination.exists()) {
-            (true, false) => (
-                OperationStatus::Failed,
-                "Recovered after interruption; no filesystem change was detected",
-            ),
-            (false, true) => match hash_file(&entry.destination) {
-                Ok(hash) if hash == entry.expected_hash => (
+        let (status, message) = if entry.status == OperationStatus::Reverting {
+            match (entry.source.exists(), entry.destination.exists()) {
+                (true, false) => match hash_file(&entry.source) {
+                    Ok(hash) if hash == entry.expected_hash => (
+                        OperationStatus::Reverted,
+                        "Recovered a completed undo after interruption",
+                    ),
+                    _ => (
+                        OperationStatus::RevertFailed,
+                        "Recovery found an unverifiable restored source",
+                    ),
+                },
+                (false, true) => (
                     OperationStatus::Completed,
-                    "Recovered a completed move after interruption",
+                    "Recovered an interrupted undo before the filesystem move",
                 ),
-                _ => (
+                (true, true) => (
+                    OperationStatus::Completed,
+                    "Recovery found both undo paths occupied; retry remains available",
+                ),
+                (false, false) => (
+                    OperationStatus::RevertFailed,
+                    "Recovery could not find either undo path",
+                ),
+            }
+        } else {
+            match (entry.source.exists(), entry.destination.exists()) {
+                (true, false) => (
                     OperationStatus::Failed,
-                    "Recovery found an unverifiable destination file",
+                    "Recovered after interruption; no filesystem change was detected",
                 ),
-            },
-            (true, true) => (
-                OperationStatus::Failed,
-                "Recovery found both source and destination; no file was removed",
-            ),
-            (false, false) => (
-                OperationStatus::Failed,
-                "Recovery could not find either source or destination",
-            ),
+                (false, true) => match hash_file(&entry.destination) {
+                    Ok(hash) if hash == entry.expected_hash => (
+                        OperationStatus::Completed,
+                        "Recovered a completed move after interruption",
+                    ),
+                    _ => (
+                        OperationStatus::Failed,
+                        "Recovery found an unverifiable destination file",
+                    ),
+                },
+                (true, true) => (
+                    OperationStatus::Failed,
+                    "Recovery found both source and destination; no file was removed",
+                ),
+                (false, false) => (
+                    OperationStatus::Failed,
+                    "Recovery could not find either source or destination",
+                ),
+            }
         };
         recovered.push(store.update_journal(&entry.id, status, Some(message))?);
     }
@@ -401,7 +423,15 @@ mod tests {
                 .unwrap()
                 .unwrap()
                 .status,
-            OperationStatus::RevertFailed
+            OperationStatus::Completed
+        );
+        assert!(
+            store
+                .journal_entry(&report.entries[0].id)
+                .unwrap()
+                .unwrap()
+                .error
+                .is_some()
         );
         assert!(action.destination.exists());
     }
@@ -418,6 +448,44 @@ mod tests {
         assert!(action.source.exists());
         assert!(!action.destination.exists());
         assert_eq!(report.entries[0].status, OperationStatus::Failed);
+    }
+
+    #[test]
+    fn recovery_finishes_an_interrupted_undo() {
+        let (_directory, store, plan) = setup();
+        let action = &plan.actions[0];
+        let report = execute_plan(&store, &plan, std::slice::from_ref(&action.id)).unwrap();
+        let journal_id = &report.entries[0].id;
+        store
+            .update_journal(
+                journal_id,
+                OperationStatus::Reverting,
+                Some("test interruption"),
+            )
+            .unwrap();
+        move_same_volume(&action.destination, &action.source).unwrap();
+
+        let recovered = recover_pending(&store).unwrap();
+
+        assert_eq!(recovered.len(), 1);
+        assert_eq!(recovered[0].status, OperationStatus::Reverted);
+        assert!(action.source.exists());
+        assert!(!action.destination.exists());
+    }
+
+    #[test]
+    fn same_volume_move_refuses_an_occupied_destination() {
+        let directory = tempdir().unwrap();
+        let source = directory.path().join("source.txt");
+        let destination = directory.path().join("destination.txt");
+        fs::write(&source, b"source").unwrap();
+        fs::write(&destination, b"destination").unwrap();
+
+        let error = move_same_volume(&source, &destination).unwrap_err();
+
+        assert!(matches!(error, FileNestError::Conflict(_)));
+        assert_eq!(fs::read(&source).unwrap(), b"source");
+        assert_eq!(fs::read(&destination).unwrap(), b"destination");
     }
 
     #[test]

@@ -33,6 +33,7 @@ import clsx from "clsx";
 
 import {
   chooseFolders,
+  clearLocalHistory,
   createCleanupPlan,
   executeCleanupPlan,
   getKnownFolders,
@@ -120,7 +121,7 @@ function Sidebar({
         <button className={clsx("nav-item", view === "search" && "active")} onClick={() => onView("search")} type="button"><Search size={18} /><span>Search files</span></button>
         <button className={clsx("nav-item", view === "settings" && "active")} onClick={() => onView("settings")} type="button"><ShieldCheck size={18} /><span>Safety settings</span></button>
       </nav>
-      <div className="privacy-card"><LockKeyhole size={19} /><div><strong>Private by design</strong><span>File contents never leave this computer.</span></div></div>
+      <div className="privacy-card"><LockKeyhole size={19} /><div><strong>Private by design</strong><span>FileNest has no upload or telemetry client.</span></div></div>
       <div className="sidebar-footer"><span className="status-dot" /><div><strong>Local engine ready</strong><small>Protected mode enabled</small></div><ChevronRight size={17} /></div>
     </aside>
   );
@@ -316,6 +317,25 @@ export function Dashboard() {
     }
   };
 
+  const clearHistory = async () => {
+    if (!window.confirm("Clear FileNest's local scan, search, plan, and operation history? Personal files will not be changed.")) return;
+    setError(null);
+    setWorking(true);
+    try {
+      await clearLocalHistory();
+      setScan(null);
+      setPlan(null);
+      setReport(null);
+      setActivity([]);
+      setSearchHits([]);
+      setView("overview");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setWorking(false);
+    }
+  };
+
   return <div className="app-shell">
     <Sidebar view={view} onView={setView} scan={scan} plan={plan} />
     <main className="workspace">
@@ -327,7 +347,7 @@ export function Dashboard() {
         {view === "cleanup" && <CleanupWorkspace key={plan?.id ?? "empty-plan"} plan={plan} busy={working} report={report} onBuild={buildPlan} onExecute={executePlan} />}
         {view === "activity" && <ActivityWorkspace entries={activity} busyId={undoing} onUndo={undo} />}
         {view === "search" && <SearchWorkspace busy={working} hits={searchHits} onSearch={runSearch} />}
-        {view === "settings" && <SettingsWorkspace key={`${settings.staleDays}-${settings.largeFileThreshold}-${settings.includeHidden}`} initial={settings} busy={working} onSave={persistSettings} />}
+        {view === "settings" && <SettingsWorkspace key={`${settings.staleDays}-${settings.largeFileThreshold}-${settings.includeHidden}`} initial={settings} busy={working} onSave={persistSettings} onClearHistory={clearHistory} />}
       </div>
       <footer><span><Monitor size={14} /> All analysis happens on this computer</span><span>FileNest 0.1.0 · Protected mode</span></footer>
     </main>

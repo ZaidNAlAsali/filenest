@@ -99,6 +99,39 @@ impl Store {
                 "ALTER TABLE journal ADD COLUMN authorized_root TEXT NOT NULL DEFAULT ''",
                 [],
             )?;
+            let mut statement = connection.prepare(
+                "SELECT j.id, j.action_id, p.plan_json
+                 FROM journal j LEFT JOIN plans p ON p.id = j.plan_id
+                 WHERE j.authorized_root = ''",
+            )?;
+            let legacy = statement
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, Option<String>>(2)?,
+                    ))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            drop(statement);
+            for (journal_id, action_id, plan_json) in legacy {
+                let Some(root) = plan_json
+                    .as_deref()
+                    .and_then(|json| serde_json::from_str::<CleanupPlan>(json).ok())
+                    .and_then(|plan| {
+                        plan.actions
+                            .into_iter()
+                            .find(|action| action.id == action_id)
+                            .map(|action| action.authorized_root)
+                    })
+                else {
+                    continue;
+                };
+                connection.execute(
+                    "UPDATE journal SET authorized_root = ?2 WHERE id = ?1",
+                    params![journal_id, root.to_string_lossy()],
+                )?;
+            }
         }
         connection.pragma_update(None, "user_version", 2)?;
         Ok(())
@@ -245,9 +278,17 @@ impl Store {
         error: Option<&str>,
     ) -> Result<JournalEntry> {
         let connection = self.connection()?;
+        let completed_at = if matches!(
+            status,
+            OperationStatus::Pending | OperationStatus::Reverting
+        ) {
+            None
+        } else {
+            Some(Utc::now().to_rfc3339())
+        };
         connection.execute(
             "UPDATE journal SET status = ?2, completed_at = ?3, error = ?4 WHERE id = ?1",
-            params![id, status.as_str(), Utc::now().to_rfc3339(), error],
+            params![id, status.as_str(), completed_at, error],
         )?;
         self.journal_entry(id)?.ok_or_else(|| {
             FileNestError::InvalidRequest("The operation journal entry was not found".to_string())
@@ -283,12 +324,12 @@ impl Store {
             .map_err(FileNestError::from)
     }
 
-    pub fn pending_journal(&self) -> Result<Vec<JournalEntry>> {
+    pub fn reconcilable_journal(&self) -> Result<Vec<JournalEntry>> {
         let connection = self.connection()?;
         let mut statement = connection.prepare(
             "SELECT id, plan_id, action_id, source, destination, authorized_root,
                     expected_hash, bytes, status, created_at, completed_at, error
-             FROM journal WHERE status = 'pending' ORDER BY created_at",
+             FROM journal WHERE status IN ('pending', 'reverting') ORDER BY created_at",
         )?;
         let rows = statement.query_map([], journal_from_row)?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
@@ -351,6 +392,17 @@ impl Store {
             .map(|settings| settings.unwrap_or_default())
     }
 
+    pub fn clear_history(&self) -> Result<()> {
+        let mut connection = self.connection()?;
+        let transaction = connection.transaction()?;
+        transaction.execute("DELETE FROM journal", [])?;
+        transaction.execute("DELETE FROM plans", [])?;
+        transaction.execute("DELETE FROM file_search", [])?;
+        transaction.execute("DELETE FROM scans", [])?;
+        transaction.commit()?;
+        Ok(())
+    }
+
     pub fn save_settings(&self, settings: &AppSettings) -> Result<()> {
         if settings.stale_days == 0 || settings.stale_days > 3_650 {
             return Err(FileNestError::InvalidRequest(
@@ -405,7 +457,10 @@ mod tests {
     use tempfile::tempdir;
 
     use super::*;
-    use crate::{model::ScanRequest, scanner};
+    use crate::{
+        model::{ScanRequest, SuggestionKind},
+        planner, scanner,
+    };
 
     #[test]
     fn persists_latest_scan_and_searches_unicode_names() {
@@ -448,6 +503,115 @@ mod tests {
         assert!(saved.include_hidden);
         assert_eq!(saved.stale_days, 365);
         assert_eq!(saved.large_file_threshold, 250 * 1024 * 1024);
+    }
+
+    #[test]
+    fn clear_history_removes_local_metadata_without_touching_files() {
+        let directory = tempdir().unwrap();
+        let root = directory.path().join("files");
+        fs::create_dir(&root).unwrap();
+        let personal_file = root.join("notes.pdf");
+        fs::write(&personal_file, b"personal notes").unwrap();
+        let scan = scanner::scan(ScanRequest {
+            roots: vec![root],
+            include_hidden: false,
+            stale_days: 180,
+            large_file_threshold: 1024,
+        })
+        .unwrap();
+        let store = Store::open(directory.path().join("filenest.db")).unwrap();
+        store.save_scan(&scan).unwrap();
+        let plan = planner::build_plan(&scan).unwrap();
+        store.save_plan(&plan).unwrap();
+        if let Some(action) = plan.actions.first() {
+            store.create_journal(&plan.id, action).unwrap();
+        }
+
+        store.clear_history().unwrap();
+
+        assert!(store.latest_scan().unwrap().is_none());
+        assert!(store.list_journal(100).unwrap().is_empty());
+        assert!(store.search("notes", 20).unwrap().is_empty());
+        assert_eq!(fs::read(personal_file).unwrap(), b"personal notes");
+    }
+
+    #[test]
+    fn restores_legacy_journal_scope_from_its_saved_plan() {
+        let directory = tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let action = PlannedMove {
+            id: "action-1".to_string(),
+            kind: SuggestionKind::Organize,
+            source: root.join("source.txt"),
+            destination: root.join("FileNest Review").join("source.txt"),
+            authorized_root: root.clone(),
+            expected_hash: "hash".to_string(),
+            bytes: 4,
+            reason: "test".to_string(),
+        };
+        let plan = CleanupPlan {
+            id: "plan-1".to_string(),
+            scan_id: "scan-1".to_string(),
+            created_at: Utc::now(),
+            actions: vec![action.clone()],
+            total_bytes: 4,
+        };
+        let database = directory.path().join("legacy.db");
+        let connection = Connection::open(&database).unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE plans (
+                    id TEXT PRIMARY KEY,
+                    scan_id TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    plan_json TEXT NOT NULL
+                );
+                CREATE TABLE journal (
+                    id TEXT PRIMARY KEY,
+                    plan_id TEXT NOT NULL,
+                    action_id TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    destination TEXT NOT NULL,
+                    expected_hash TEXT NOT NULL,
+                    bytes INTEGER NOT NULL,
+                    status TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    completed_at TEXT,
+                    error TEXT
+                );
+                PRAGMA user_version = 1;",
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO plans(id, scan_id, created_at, plan_json) VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    plan.id,
+                    plan.scan_id,
+                    plan.created_at.to_rfc3339(),
+                    serde_json::to_string(&plan).unwrap()
+                ],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO journal(id, plan_id, action_id, source, destination, expected_hash, bytes, status, created_at)
+                 VALUES ('journal-1', ?1, ?2, ?3, ?4, ?5, ?6, 'completed', ?7)",
+                params![plan.id, action.id, action.source.to_string_lossy(), action.destination.to_string_lossy(), action.expected_hash, action.bytes as i64, Utc::now().to_rfc3339()],
+            )
+            .unwrap();
+        drop(connection);
+
+        let store = Store::open(&database).unwrap();
+
+        assert_eq!(
+            store
+                .journal_entry("journal-1")
+                .unwrap()
+                .unwrap()
+                .authorized_root,
+            root
+        );
     }
 
     #[test]

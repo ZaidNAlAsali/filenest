@@ -144,6 +144,16 @@ fn save_settings(
         .map_err(|error| error.to_string())
 }
 
+#[tauri::command]
+fn clear_local_history(state: State<'_, AppState>) -> std::result::Result<(), String> {
+    state
+        .store
+        .clear_history()
+        .map_err(|error| error.to_string())?;
+    *state.latest_scan.write() = None;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -173,7 +183,8 @@ pub fn run() {
             list_activity,
             undo_cleanup_operation,
             get_settings,
-            save_settings
+            save_settings,
+            clear_local_history
         ])
         .run(tauri::generate_context!())
         .expect("error while running FileNest");

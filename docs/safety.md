@@ -11,7 +11,7 @@ FileNest maintains these invariants:
 - A planned source must still match its recorded size and BLAKE3 hash.
 - A source and destination must remain inside the approved scan root.
 - The nearest existing destination ancestor must resolve inside that root.
-- Verified copy/remove fallback removes the source only after the copied bytes are flushed, synchronized, and hashed.
+- File mutation uses Windows same-volume rename semantics. Cross-volume actions are refused without copying or deleting the source.
 - Undo never overwrites an occupied original path.
 - Undo refuses a destination whose content changed.
 
@@ -26,7 +26,9 @@ File contents are read locally for categorization metadata and exact hashing. Fi
 - no external AI provider
 - no network API
 
-The local SQLite database contains absolute paths and filenames. It resides in the platform application-data directory and is excluded from Git.
+FileNest itself does not initiate uploads or telemetry. Reading OneDrive or another synchronized folder can still hydrate placeholders, and moves inside such folders can be propagated by that provider.
+
+The local SQLite database contains absolute paths and filenames. It resides in the platform application-data directory and is excluded from Git. FileNest retains at most 20 scan snapshots and provides a confirmed **Clear history** action for scan, search, plan, and journal metadata; that action never touches personal files.
 
 ## Path and traversal controls
 
@@ -53,11 +55,7 @@ Execution stops without overwriting the destination.
 
 ### Rename fails
 
-FileNest attempts a verified copy through a unique partial path. If verification fails, the partial file is removed and the source remains.
-
-### Source removal fails after copy
-
-The new destination is removed where possible and the original source remains. The operation is reported as failed.
+The operation is reported as failed and the source remains in place. FileNest does not fall back to copy/delete because safely deleting the exact source across a concurrent filesystem race requires stronger native primitives than this release implements.
 
 ### Crash or power loss
 
@@ -83,6 +81,7 @@ Undo stops if the original path is occupied, the moved file is missing, or its h
 7. **Windows-first verification:** macOS and Linux bundles have not been release-verified.
 8. **No OCR or content search:** FTS5 currently indexes filenames and paths, not document contents.
 9. **Cloud placeholders:** OneDrive placeholders are handled through ordinary filesystem behavior; provider-specific hydration policies are not controlled by FileNest.
+10. **Path encoding:** valid Unicode and Arabic names are tested. Windows paths containing non-well-formed UTF-16 are not supported by the current UTF-8 SQLite representation.
 
 ## Security reporting
 

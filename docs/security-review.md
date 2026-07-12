@@ -25,7 +25,7 @@ The Rust operation engine verifies:
 - nearest existing destination-ancestor containment
 - destination vacancy
 - source type, size, and BLAKE3 identity
-- copied-byte identity before source removal
+- Windows same-volume rename enforcement; cross-volume actions are refused without copy/delete fallback
 - unchanged destination identity before undo
 - original-path vacancy before undo
 
@@ -33,9 +33,9 @@ A pending SQLite journal row is written before mutation. Recovery leaves ambiguo
 
 ### Data minimization
 
-No telemetry, account, cloud storage, remote AI, HTTP client, or network API is configured. The public demo and screenshot use fictional `C:\Users\Demo` paths. Repository scans found no API keys, private-key blocks, personal absolute paths, or credential-like assignments.
+No telemetry, account, cloud storage, remote AI, HTTP client, or network API is configured. Operations in cloud-synchronized folders can still trigger provider-controlled hydration or synchronization. The public demo and screenshot use fictional `C:\Users\Demo` paths. Repository scans found no API keys, private-key blocks, personal absolute paths, or credential-like assignments.
 
-Local filenames and absolute paths are sensitive metadata. They remain in the per-user application-data SQLite database and are excluded from source control.
+Local filenames and absolute paths are sensitive metadata. At most 20 scan snapshots are retained; the settings UI can clear all scan snapshots, FTS rows, plans, and operation-journal metadata without touching personal files. The database remains in the per-user application-data directory and is excluded from source control.
 
 ## Dependency results
 
@@ -58,11 +58,22 @@ The NSIS installer was produced successfully and installed into an isolated temp
 
 Artifact evidence for the locally built 0.1.0 installer:
 
-- Size: 2,939,404 bytes
-- SHA-256: `34c25518b348c9d0c959e0a2757ea43a1ede02624f3d840a6b24ae3e0830db1e`
+- Size: 2,938,879 bytes
+- SHA-256: `5ce29a3bf3cc879ccb93a53086b50dc91a4739543ab7b5dc3f279c8d667296e8`
 - Authenticode: not signed
 
 The hash is specific to that local build and is not claimed for later CI or release artifacts.
+
+## Independent review response
+
+A focused Rust, security/privacy, and recruiter-defensibility review was completed before publication. High-impact findings were addressed by:
+
+- removing the non-atomic cross-volume copy/delete fallback rather than risking deletion races or orphan partial copies
+- introducing a persisted `reverting` state so an interrupted undo can be reconciled after restart
+- keeping retryable undo conflicts eligible for another safe attempt
+- restoring legacy approved roots from saved plans during schema migration where evidence exists
+- documenting the current UTF-8 path-storage limitation for non-well-formed Windows UTF-16
+- adding user-confirmed local-history clearing and qualifying cloud-synchronization claims
 
 ## Residual risks
 

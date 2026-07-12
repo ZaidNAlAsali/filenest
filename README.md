@@ -10,7 +10,7 @@ FileNest turns cluttered Downloads, Desktop, and Documents folders into a review
 
 Most cleanup utilities optimize for aggressive deletion. That is the wrong default for personal files. FileNest optimizes for trust:
 
-- Nothing is uploaded.
+- FileNest has no upload, telemetry, or network client. Cloud-synchronized folders may still trigger provider-controlled hydration or synchronization.
 - A scan never mutates files.
 - Cleanup plans contain moves, not deletes.
 - Every selected source is hashed and rechecked immediately before execution.
@@ -27,9 +27,10 @@ Most cleanup utilities optimize for aggressive deletion. That is the wrong defau
 - Streaming BLAKE3 hashing only for same-size duplicate candidates
 - Parallel exact-duplicate verification
 - SQLite scan snapshots, settings, operation journal, and Unicode FTS5 search
+- User-confirmed clearing of scan, search, plan, and journal metadata without touching personal files
 - Explicit cleanup-plan selection
 - Crash-aware pending-operation recovery
-- Same-volume atomic moves and verified copy/remove fallback
+- Windows same-volume atomic moves; cross-volume actions are refused rather than emulated with a risky copy/delete sequence
 - Integrity-checked one-click undo
 - Local browser demo mode using fictional data for visual review
 - Windows NSIS packaging and GitHub Actions CI
@@ -113,7 +114,7 @@ FileNest defends against stale plans and accidental overwrites by checking:
 5. The destination is unoccupied.
 6. Source size and BLAKE3 hash still match the plan.
 7. A journal entry exists before mutation.
-8. Copied bytes match before the source is removed.
+8. File mutation is restricted to Windows same-volume renames; cross-volume actions fail without copying or deleting the source.
 9. Undo targets remain unchanged and the original path remains free.
 
 FileNest is a local single-user utility, not a hardened boundary against a malicious process already running as the same Windows user. See [limitations](docs/safety.md#known-limitations) and the checked [security and dependency review](docs/security-review.md).
@@ -129,7 +130,7 @@ CI runs on Windows and verifies:
 - Synthetic benchmark smoke test
 - Tauri NSIS installer build and artifact upload
 
-The local 0.1.0 release verification passed **16 Rust tests** and **7 frontend tests**. Frontend coverage measured **93.12% of lines**. Tauri command wrappers and rare filesystem failure branches keep aggregate Rust coverage lower, so no blanket backend coverage claim is made.
+The local 0.1.0 release verification passed **20 Rust tests** and **8 frontend tests**. Frontend coverage measured **93.10% of lines**. Tauri command wrappers and rare filesystem failure branches keep aggregate Rust coverage lower, so no blanket backend coverage claim is made.
 
 ## Repository map
 

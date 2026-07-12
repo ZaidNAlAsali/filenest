@@ -20,15 +20,15 @@ A duplicate can still have contextual value because of its location. FileNest st
 
 ### How does undo work?
 
-Each planned move records source, destination, expected size, and expected BLAKE3. A pending journal row is written before mutation. Undo is permitted only for completed entries, when the original path is free and the destination still matches its hash. Otherwise FileNest stops.
+Each planned move records source, destination, approved root, expected size, and expected BLAKE3. A pending journal row is written before mutation. Undo first persists a `reverting` state, then moves only when the original path is free and the destination still matches its hash. Retryable conflicts remain eligible for a later safe attempt.
 
 ### What happens across volumes?
 
-Rename is attempted first. If it fails, FileNest copies into a unique partial path, flushes and synchronizes it, verifies its full BLAKE3, renames it into place, then removes the source. If source removal fails, the destination is removed where possible so the original remains authoritative.
+FileNest refuses the action. The independent review found that a portable copy/delete fallback could race with file replacement, leave sensitive partial copies, or create a power-loss window. Because planned destinations are inside the approved root, normal plans are same-volume; failing closed is safer than pretending copy/delete is atomic.
 
 ### How are crashes handled?
 
-Startup reconciles pending journal entries. A missing source plus a matching destination is considered complete. Ambiguous states are marked failed without deleting either copy.
+Startup reconciles both pending moves and `reverting` undos. A missing source plus a matching destination completes a move; a matching restored source completes an undo. Ambiguous states are surfaced without deleting either path.
 
 ### Why SQLite and FTS5?
 

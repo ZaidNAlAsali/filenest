@@ -4,11 +4,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { demoFolders, demoScan } from "../lib/demo";
 import { demoJournal, demoPlan, demoSearchHits, demoSettings } from "../lib/demoOperational";
-import { getLatestScan, isDesktopRuntime, saveSettings } from "../lib/bridge";
+import { clearLocalHistory, getLatestScan, isDesktopRuntime, saveSettings } from "../lib/bridge";
 import { Dashboard } from "./Dashboard";
 
 vi.mock("../lib/bridge", () => ({
   chooseFolders: vi.fn(async () => demoScan.roots),
+  clearLocalHistory: vi.fn(async () => undefined),
   createCleanupPlan: vi.fn(async () => demoPlan),
   executeCleanupPlan: vi.fn(async (planId: string, actionIds: string[]) => ({
     planId,
@@ -105,6 +106,19 @@ describe("Dashboard", () => {
     await user.click(screen.getByRole("button", { name: /save settings/i }));
 
     await waitFor(() => expect(saveSettings).toHaveBeenCalledWith(demoSettings));
+  });
+
+  it("clears local metadata only after confirmation", async () => {
+    const user = userEvent.setup();
+    const confirmation = vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<Dashboard />);
+
+    await user.click(screen.getByRole("button", { name: /safety settings/i }));
+    await user.click(screen.getByRole("button", { name: /clear history/i }));
+
+    await waitFor(() => expect(clearLocalHistory).toHaveBeenCalled());
+    expect(screen.getByRole("heading", { name: "Choose folders to begin" })).toBeInTheDocument();
+    confirmation.mockRestore();
   });
 
   it("offers integrity-checked undo from the activity journal", async () => {

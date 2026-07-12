@@ -179,6 +179,7 @@ pub struct ExecutePlanRequest {
 #[serde(rename_all = "snake_case")]
 pub enum OperationStatus {
     Pending,
+    Reverting,
     Completed,
     Failed,
     Reverted,
@@ -189,6 +190,7 @@ impl OperationStatus {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Pending => "pending",
+            Self::Reverting => "reverting",
             Self::Completed => "completed",
             Self::Failed => "failed",
             Self::Reverted => "reverted",
@@ -203,6 +205,7 @@ impl TryFrom<&str> for OperationStatus {
     fn try_from(value: &str) -> std::result::Result<Self, Self::Error> {
         match value {
             "pending" => Ok(Self::Pending),
+            "reverting" => Ok(Self::Reverting),
             "completed" => Ok(Self::Completed),
             "failed" => Ok(Self::Failed),
             "reverted" => Ok(Self::Reverted),

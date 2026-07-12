@@ -85,7 +85,7 @@ export interface CleanupPlan {
   totalBytes: number;
 }
 
-export type OperationStatus = "pending" | "completed" | "failed" | "reverted" | "revert_failed";
+export type OperationStatus = "pending" | "reverting" | "completed" | "failed" | "reverted" | "revert_failed";
 
 export interface JournalEntry {
   id: string;

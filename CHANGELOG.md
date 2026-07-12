@@ -12,8 +12,10 @@ All notable changes to FileNest are documented here.
 - Size-prefiltered, bounded streaming BLAKE3 hashing with Rayon parallelism
 - Move-only cleanup plans with explicit action selection
 - SQLite snapshots, Unicode FTS5 filename/path search, settings, and operation journal
-- Journaled execution, conservative crash recovery, and integrity-checked undo
-- Approved-root persistence and migration for journal scope validation
+- Journaled execution, conservative move/undo recovery states, and integrity-checked undo
+- Approved-root persistence and legacy migration for journal scope validation
+- Windows same-volume rename enforcement with fail-closed cross-volume handling
+- User-confirmed clearing of local scan, search, plan, and journal metadata
 - Fictional browser demo, public screenshot, architecture and safety documentation
 - Reproducible synthetic scanner benchmark
 - Windows CI and NSIS installer artifact build

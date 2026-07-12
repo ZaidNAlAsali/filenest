@@ -60,8 +60,8 @@ Execution is deliberately pessimistic:
 3. Validate destination containment, parent traversal, and nearest existing ancestor.
 4. Reject occupied destinations.
 5. Recheck source size and BLAKE3.
-6. Rename atomically when possible.
-7. Otherwise copy to a unique partial file, flush and sync, verify BLAKE3, rename into place, and remove the source.
+6. Rename atomically on Windows within the approved volume.
+7. Refuse cross-volume actions without copying or deleting the source.
 8. Mark the journal row complete or failed.
 
 Undo performs the same destination-occupancy and integrity checks in reverse. It refuses to overwrite the original path or restore bytes that changed after cleanup.
