@@ -116,7 +116,7 @@ FileNest defends against stale plans and accidental overwrites by checking:
 8. Copied bytes match before the source is removed.
 9. Undo targets remain unchanged and the original path remains free.
 
-FileNest is a local single-user utility, not a hardened boundary against a malicious process already running as the same Windows user. See [limitations](docs/safety.md#known-limitations).
+FileNest is a local single-user utility, not a hardened boundary against a malicious process already running as the same Windows user. See [limitations](docs/safety.md#known-limitations) and the checked [security and dependency review](docs/security-review.md).
 
 ## Tests and CI
 
@@ -128,6 +128,8 @@ CI runs on Windows and verifies:
 - Rust scanner, persistence, planner, operation, recovery, and undo tests
 - Synthetic benchmark smoke test
 - Tauri NSIS installer build and artifact upload
+
+The local 0.1.0 release verification passed **16 Rust tests** and **6 frontend tests**. Frontend coverage measured **94.00% of lines**. Tauri command wrappers and rare filesystem failure branches keep aggregate Rust coverage lower, so no blanket backend coverage claim is made.
 
 ## Repository map
 
@@ -144,6 +146,8 @@ docs/                      Architecture, safety, evidence, interview notes
 ## Project status
 
 FileNest is Windows-first and intended for trusted local evaluation. The repository does not currently claim code signing, macOS/Linux verification, cloud synchronization, semantic content search, or automatic deletion.
+
+See the [changelog](CHANGELOG.md) for release details.
 
 ## License
 

@@ -1,0 +1,26 @@
+# Changelog
+
+All notable changes to FileNest are documented here.
+
+## 0.1.0 - 2026-07-12
+
+### Added
+
+- Windows-first Tauri 2 desktop application with a React and TypeScript interface
+- User-selected folder scanning with link traversal disabled
+- File categorization, stale and large-file insights, and exact duplicate detection
+- Size-prefiltered, bounded streaming BLAKE3 hashing with Rayon parallelism
+- Move-only cleanup plans with explicit action selection
+- SQLite snapshots, Unicode FTS5 filename/path search, settings, and operation journal
+- Journaled execution, conservative crash recovery, and integrity-checked undo
+- Approved-root persistence and migration for journal scope validation
+- Fictional browser demo, public screenshot, architecture and safety documentation
+- Reproducible synthetic scanner benchmark
+- Windows CI and NSIS installer artifact build
+
+### Known limitations
+
+- Installer is not code-signed
+- Exact duplicates only; no perceptual matching or document-content search
+- Windows is the only release-verified platform
+- Same-user malicious race resistance is not a security guarantee
