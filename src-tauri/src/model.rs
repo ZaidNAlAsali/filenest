@@ -220,6 +220,7 @@ pub struct JournalEntry {
     pub action_id: String,
     pub source: PathBuf,
     pub destination: PathBuf,
+    pub authorized_root: PathBuf,
     pub expected_hash: String,
     pub bytes: u64,
     pub status: OperationStatus,

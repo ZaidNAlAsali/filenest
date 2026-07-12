@@ -77,6 +77,7 @@ export async function executeCleanupPlan(
         actionId: action.id,
         source: action.source,
         destination: action.destination,
+        authorizedRoot: action.authorizedRoot,
         expectedHash: action.expectedHash,
         bytes: action.bytes,
         status: "completed",

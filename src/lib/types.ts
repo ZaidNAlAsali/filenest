@@ -93,6 +93,7 @@ export interface JournalEntry {
   actionId: string;
   source: string;
   destination: string;
+  authorizedRoot: string;
   expectedHash: string;
   bytes: number;
   status: OperationStatus;

@@ -73,6 +73,7 @@ impl Store {
                 action_id TEXT NOT NULL,
                 source TEXT NOT NULL,
                 destination TEXT NOT NULL,
+                authorized_root TEXT NOT NULL,
                 expected_hash TEXT NOT NULL,
                 bytes INTEGER NOT NULL CHECK(bytes >= 0),
                 status TEXT NOT NULL,
@@ -85,9 +86,21 @@ impl Store {
                 key TEXT PRIMARY KEY,
                 value_json TEXT NOT NULL
             );
-            PRAGMA user_version = 1;
             ",
         )?;
+        let has_authorized_root = connection
+            .prepare("PRAGMA table_info(journal)")?
+            .query_map([], |row| row.get::<_, String>(1))?
+            .collect::<std::result::Result<Vec<_>, _>>()?
+            .iter()
+            .any(|column| column == "authorized_root");
+        if !has_authorized_root {
+            connection.execute(
+                "ALTER TABLE journal ADD COLUMN authorized_root TEXT NOT NULL DEFAULT ''",
+                [],
+            )?;
+        }
+        connection.pragma_update(None, "user_version", 2)?;
         Ok(())
     }
 
@@ -192,6 +205,7 @@ impl Store {
             action_id: action.id.clone(),
             source: action.source.clone(),
             destination: action.destination.clone(),
+            authorized_root: action.authorized_root.clone(),
             expected_hash: action.expected_hash.clone(),
             bytes: action.bytes,
             status: OperationStatus::Pending,
@@ -205,15 +219,16 @@ impl Store {
         let connection = self.connection()?;
         connection.execute(
             "INSERT INTO journal(
-                id, plan_id, action_id, source, destination, expected_hash, bytes,
-                status, created_at, completed_at, error
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, NULL)",
+                id, plan_id, action_id, source, destination, authorized_root, expected_hash,
+                bytes, status, created_at, completed_at, error
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL, NULL)",
             params![
                 entry.id,
                 entry.plan_id,
                 entry.action_id,
                 entry.source.to_string_lossy(),
                 entry.destination.to_string_lossy(),
+                entry.authorized_root.to_string_lossy(),
                 entry.expected_hash,
                 bytes,
                 entry.status.as_str(),
@@ -243,8 +258,8 @@ impl Store {
         let connection = self.connection()?;
         connection
             .query_row(
-                "SELECT id, plan_id, action_id, source, destination, expected_hash, bytes,
-                        status, created_at, completed_at, error
+                "SELECT id, plan_id, action_id, source, destination, authorized_root,
+                        expected_hash, bytes, status, created_at, completed_at, error
                  FROM journal WHERE id = ?1",
                 [id],
                 journal_from_row,
@@ -256,8 +271,8 @@ impl Store {
     pub fn list_journal(&self, limit: usize) -> Result<Vec<JournalEntry>> {
         let connection = self.connection()?;
         let mut statement = connection.prepare(
-            "SELECT id, plan_id, action_id, source, destination, expected_hash, bytes,
-                    status, created_at, completed_at, error
+            "SELECT id, plan_id, action_id, source, destination, authorized_root,
+                    expected_hash, bytes, status, created_at, completed_at, error
              FROM journal ORDER BY created_at DESC LIMIT ?1",
         )?;
         let rows = statement.query_map(
@@ -271,8 +286,8 @@ impl Store {
     pub fn pending_journal(&self) -> Result<Vec<JournalEntry>> {
         let connection = self.connection()?;
         let mut statement = connection.prepare(
-            "SELECT id, plan_id, action_id, source, destination, expected_hash, bytes,
-                    status, created_at, completed_at, error
+            "SELECT id, plan_id, action_id, source, destination, authorized_root,
+                    expected_hash, bytes, status, created_at, completed_at, error
              FROM journal WHERE status = 'pending' ORDER BY created_at",
         )?;
         let rows = statement.query_map([], journal_from_row)?;
@@ -358,21 +373,22 @@ impl Store {
 }
 
 fn journal_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<JournalEntry> {
-    let status = row.get::<_, String>(7)?;
-    let created = row.get::<_, String>(8)?;
-    let completed = row.get::<_, Option<String>>(9)?;
+    let status = row.get::<_, String>(8)?;
+    let created = row.get::<_, String>(9)?;
+    let completed = row.get::<_, Option<String>>(10)?;
     Ok(JournalEntry {
         id: row.get(0)?,
         plan_id: row.get(1)?,
         action_id: row.get(2)?,
         source: std::path::PathBuf::from(row.get::<_, String>(3)?),
         destination: std::path::PathBuf::from(row.get::<_, String>(4)?),
-        expected_hash: row.get(5)?,
-        bytes: row.get::<_, i64>(6)?.max(0) as u64,
+        authorized_root: std::path::PathBuf::from(row.get::<_, String>(5)?),
+        expected_hash: row.get(6)?,
+        bytes: row.get::<_, i64>(7)?.max(0) as u64,
         status: OperationStatus::try_from(status.as_str()).unwrap_or(OperationStatus::Failed),
         created_at: parse_datetime(&created).unwrap_or_else(Utc::now),
         completed_at: completed.as_deref().and_then(parse_datetime),
-        error: row.get(10)?,
+        error: row.get(11)?,
     })
 }
 
@@ -432,5 +448,49 @@ mod tests {
         assert!(saved.include_hidden);
         assert_eq!(saved.stale_days, 365);
         assert_eq!(saved.large_file_threshold, 250 * 1024 * 1024);
+    }
+
+    #[test]
+    fn migrates_legacy_journal_with_safe_empty_scope() {
+        let directory = tempdir().unwrap();
+        let database = directory.path().join("filenest.db");
+        let connection = Connection::open(&database).unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE journal (
+                    id TEXT PRIMARY KEY,
+                    plan_id TEXT NOT NULL,
+                    action_id TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    destination TEXT NOT NULL,
+                    expected_hash TEXT NOT NULL,
+                    bytes INTEGER NOT NULL,
+                    status TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    completed_at TEXT,
+                    error TEXT
+                );
+                PRAGMA user_version = 1;",
+            )
+            .unwrap();
+        drop(connection);
+
+        Store::open(&database).unwrap();
+
+        let connection = Connection::open(database).unwrap();
+        let columns = connection
+            .prepare("PRAGMA table_info(journal)")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(1))
+            .unwrap()
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .unwrap();
+        assert!(columns.iter().any(|column| column == "authorized_root"));
+        assert_eq!(
+            connection
+                .pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))
+                .unwrap(),
+            2
+        );
     }
 }

@@ -77,6 +77,7 @@ fn execute_action(
                 action_id: action.id.clone(),
                 source: action.source.clone(),
                 destination: action.destination.clone(),
+                authorized_root: action.authorized_root.clone(),
                 expected_hash: action.expected_hash.clone(),
                 bytes: action.bytes,
                 status: OperationStatus::Failed,
@@ -247,6 +248,7 @@ pub fn undo_operation(store: &Store, journal_id: &str) -> Result<JournalEntry> {
         ));
     }
     let result = (|| -> Result<()> {
+        validate_recorded_scope(&entry)?;
         if entry.source.exists() {
             return Err(FileNestError::Conflict(
                 "The original location is occupied, so undo was stopped".to_string(),
@@ -277,6 +279,16 @@ pub fn undo_operation(store: &Store, journal_id: &str) -> Result<JournalEntry> {
 pub fn recover_pending(store: &Store) -> Result<Vec<JournalEntry>> {
     let mut recovered = Vec::new();
     for entry in store.pending_journal()? {
+        if let Err(error) = validate_recorded_scope(&entry) {
+            recovered.push(store.update_journal(
+                &entry.id,
+                OperationStatus::Failed,
+                Some(&format!(
+                    "Recovery rejected an unsafe journal scope: {error}"
+                )),
+            )?);
+            continue;
+        }
         let (status, message) = match (entry.source.exists(), entry.destination.exists()) {
             (true, false) => (
                 OperationStatus::Failed,
@@ -304,6 +316,31 @@ pub fn recover_pending(store: &Store) -> Result<Vec<JournalEntry>> {
         recovered.push(store.update_journal(&entry.id, status, Some(message))?);
     }
     Ok(recovered)
+}
+
+fn validate_recorded_scope(entry: &JournalEntry) -> Result<()> {
+    if entry.authorized_root.as_os_str().is_empty() {
+        return Err(FileNestError::InvalidRequest(
+            "The operation journal has no approved root".to_string(),
+        ));
+    }
+    let root = entry.authorized_root.canonicalize().map_err(|_| {
+        FileNestError::Conflict("The approved root folder is no longer available".to_string())
+    })?;
+    for path in [&entry.source, &entry.destination] {
+        if !path.starts_with(&root) {
+            return Err(FileNestError::InvalidRequest(
+                "The operation journal contains a path outside its approved root".to_string(),
+            ));
+        }
+        validate_destination_ancestor(&root, path)?;
+        if path.exists() && !path.canonicalize()?.starts_with(&root) {
+            return Err(FileNestError::InvalidRequest(
+                "The operation journal path resolves outside its approved root".to_string(),
+            ));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -381,6 +418,28 @@ mod tests {
         assert!(action.source.exists());
         assert!(!action.destination.exists());
         assert_eq!(report.entries[0].status, OperationStatus::Failed);
+    }
+
+    #[test]
+    fn refuses_undo_when_journal_scope_was_tampered() {
+        let (directory, store, plan) = setup();
+        let action = &plan.actions[0];
+        let report = execute_plan(&store, &plan, std::slice::from_ref(&action.id)).unwrap();
+        let unrelated_root = directory.path().join("unrelated-root");
+        fs::create_dir(&unrelated_root).unwrap();
+        let connection = rusqlite::Connection::open(directory.path().join("filenest.db")).unwrap();
+        connection
+            .execute(
+                "UPDATE journal SET authorized_root = ?1 WHERE id = ?2",
+                rusqlite::params![unrelated_root.to_string_lossy(), report.entries[0].id],
+            )
+            .unwrap();
+
+        let error = undo_operation(&store, &report.entries[0].id).unwrap_err();
+
+        assert!(matches!(error, FileNestError::InvalidRequest(_)));
+        assert!(action.destination.exists());
+        assert!(!action.source.exists());
     }
 
     #[test]
