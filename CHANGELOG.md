@@ -2,6 +2,17 @@
 
 All notable changes to FileNest are documented here.
 
+## 0.1.1 - 2026-07-12
+
+### Changed
+
+- Replaced the enterprise-dashboard layout with a distinctive desktop-native file-care workspace
+- Added an editorial home composition, visual storage orbit, horizontal command switcher, and asymmetric review surfaces
+- Reworked duplicate review with expandable path disclosure and clearer reclaimable-space context
+- Added a three-step cleanup-plan explanation while preserving explicit approval and move-only execution
+- Improved responsive containment, compact-window navigation, settings density, path readability, and keyboard focus states
+- Refreshed the public screenshot and raised verified frontend line coverage to 93.33%
+
 ## 0.1.0 - 2026-07-12
 
 ### Added

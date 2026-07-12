@@ -1,8 +1,10 @@
+import clsx from "clsx";
 import { useEffect, useMemo, useState } from "react";
 import {
   Activity,
   Archive,
   ArrowRight,
+  ArrowUpRight,
   Check,
   ChevronRight,
   CircleAlert,
@@ -14,22 +16,23 @@ import {
   FolderOpen,
   HardDrive,
   Image,
-  LayoutDashboard,
+  LayoutGrid,
+  Leaf,
+  ListChecks,
   LockKeyhole,
-  Menu,
   Monitor,
   MoreHorizontal,
   RefreshCw,
   RotateCcw,
   ScanLine,
   Search,
+  Settings2,
   ShieldCheck,
   Sparkles,
   Video,
   X,
   Zap,
 } from "lucide-react";
-import clsx from "clsx";
 
 import {
   chooseFolders,
@@ -67,15 +70,63 @@ import {
 
 type View = "overview" | "duplicates" | "cleanup" | "activity" | "search" | "settings";
 
-const categoryMeta: Record<FileCategory, { label: string; color: string; icon: typeof FileText }> = {
-  document: { label: "Documents", color: "#6582e8", icon: FileText },
-  image: { label: "Images", color: "#e793c2", icon: Image },
-  video: { label: "Videos", color: "#8b71d9", icon: Video },
-  audio: { label: "Audio", color: "#e9a35d", icon: Activity },
-  archive: { label: "Archives", color: "#e6b84f", icon: FileArchive },
-  installer: { label: "Installers", color: "#e27768", icon: Archive },
-  code: { label: "Code", color: "#42a88d", icon: Zap },
-  other: { label: "Other", color: "#9aa6b7", icon: MoreHorizontal },
+type CategoryMeta = {
+  label: string;
+  color: string;
+  icon: typeof FileText;
+};
+
+const categoryMeta: Record<FileCategory, CategoryMeta> = {
+  document: { label: "Documents", color: "#4564dc", icon: FileText },
+  image: { label: "Images", color: "#ff7657", icon: Image },
+  video: { label: "Videos", color: "#7b58c7", icon: Video },
+  audio: { label: "Audio", color: "#f0aa3c", icon: Activity },
+  archive: { label: "Archives", color: "#de8e36", icon: FileArchive },
+  installer: { label: "Installers", color: "#d84f68", icon: Archive },
+  code: { label: "Code", color: "#2a9d79", icon: Zap },
+  other: { label: "Other", color: "#9ba0aa", icon: MoreHorizontal },
+};
+
+const navigation: Array<{ id: View; label: string; icon: typeof LayoutGrid }> = [
+  { id: "overview", label: "Home", icon: LayoutGrid },
+  { id: "duplicates", label: "Duplicates", icon: Copy },
+  { id: "cleanup", label: "Plan", icon: ListChecks },
+  { id: "activity", label: "History", icon: RotateCcw },
+  { id: "search", label: "Find", icon: Search },
+  { id: "settings", label: "Settings", icon: Settings2 },
+];
+
+const viewCopy: Record<View, { eyebrow: string; title: string; description: string }> = {
+  overview: {
+    eyebrow: "YOUR LOCAL FILE SPACE",
+    title: "A calmer home for everything you keep.",
+    description: "See what is taking space, understand what can be tidied, and approve every change before it happens.",
+  },
+  duplicates: {
+    eyebrow: "EXACT MATCHES ONLY",
+    title: "Same bytes. Different places.",
+    description: "Compare content-verified duplicate groups without guessing from filenames or deleting anything automatically.",
+  },
+  cleanup: {
+    eyebrow: "YOU STAY IN CONTROL",
+    title: "A plan before a single move.",
+    description: "Choose individual suggestions, inspect their destination, and approve only the changes that make sense.",
+  },
+  activity: {
+    eyebrow: "A REVERSIBLE PAPER TRAIL",
+    title: "Every move has a way back.",
+    description: "Review the local operation journal and undo eligible moves after FileNest verifies the destination is unchanged.",
+  },
+  search: {
+    eyebrow: "PRIVATE, FAST, ON-DEVICE",
+    title: "Find a file without sending a thing.",
+    description: "Search the filename and path index stored in your local SQLite database.",
+  },
+  settings: {
+    eyebrow: "YOUR BOUNDARIES",
+    title: "Tune the scan, not your trust.",
+    description: "Control future scan thresholds and remove FileNest metadata without touching personal files.",
+  },
 };
 
 const formatBytes = (bytes: number) => {
@@ -91,105 +142,302 @@ const leaf = (path: string) => {
   return parts[parts.length - 1] ?? path;
 };
 
-function Sidebar({
-  view,
-  onView,
-  scan,
-  plan,
-}: {
-  view: View;
-  onView: (view: View) => void;
-  scan: ScanResult | null;
-  plan: CleanupPlan | null;
-}) {
-  const items = [
-    { id: "overview" as const, label: "Overview", icon: LayoutDashboard },
-    { id: "duplicates" as const, label: "Duplicates", icon: Copy, badge: scan?.duplicateGroups.length ? String(scan.duplicateGroups.length) : undefined },
-    { id: "cleanup" as const, label: "Cleanup plan", icon: Sparkles, badge: plan?.actions.length ? String(plan.actions.length) : undefined },
-    { id: "activity" as const, label: "Activity & undo", icon: RotateCcw },
-  ];
+function BrandMark() {
   return (
-    <aside className="sidebar">
-      <div className="brand"><span className="brand-mark"><FolderOpen size={21} /></span><div><strong>FileNest</strong><small>LOCAL FILE CARE</small></div></div>
-      <nav aria-label="Main navigation">
-        <span className="nav-label">WORKSPACE</span>
-        {items.map((item) => {
-          const Icon = item.icon;
-          return <button className={clsx("nav-item", view === item.id && "active")} key={item.id} onClick={() => onView(item.id)} type="button"><Icon size={18} /><span>{item.label}</span>{item.badge && <em>{item.badge}</em>}</button>;
-        })}
-        <span className="nav-label system-label">SYSTEM</span>
-        <button className={clsx("nav-item", view === "search" && "active")} onClick={() => onView("search")} type="button"><Search size={18} /><span>Search files</span></button>
-        <button className={clsx("nav-item", view === "settings" && "active")} onClick={() => onView("settings")} type="button"><ShieldCheck size={18} /><span>Safety settings</span></button>
-      </nav>
-      <div className="privacy-card"><LockKeyhole size={19} /><div><strong>Private by design</strong><span>FileNest has no upload or telemetry client.</span></div></div>
-      <div className="sidebar-footer"><span className="status-dot" /><div><strong>Local engine ready</strong><small>Protected mode enabled</small></div><ChevronRight size={17} /></div>
-    </aside>
+    <span className="brand-mark" aria-hidden="true">
+      <i />
+      <i />
+      <i />
+    </span>
   );
 }
 
-function StatCard({ icon: Icon, label, value, note, tone }: { icon: typeof HardDrive; label: string; value: string; note: string; tone: string }) {
-  return <article className="stat-card"><span className="stat-icon" style={{ background: `${tone}18`, color: tone }}><Icon size={21} /></span><div><span>{label}</span><strong>{value}</strong><small>{note}</small></div></article>;
+function AppChrome({
+  view,
+  scan,
+  plan,
+  scanning,
+  onView,
+  onScan,
+}: {
+  view: View;
+  scan: ScanResult | null;
+  plan: CleanupPlan | null;
+  scanning: boolean;
+  onView: (next: View) => void;
+  onScan: () => void;
+}) {
+  const badge = (id: View) => {
+    if (id === "duplicates" && scan?.duplicateGroups.length) return scan.duplicateGroups.length;
+    if (id === "cleanup" && plan?.actions.length) return plan.actions.length;
+    return null;
+  };
+
+  return (
+    <header className="app-chrome">
+      <button className="wordmark" onClick={() => onView("overview")} type="button" aria-label="FileNest home">
+        <BrandMark />
+        <span><strong>FileNest</strong><small>file care, on your terms</small></span>
+      </button>
+
+      <nav className="view-switcher" aria-label="Main navigation">
+        {navigation.map((item) => {
+          const Icon = item.icon;
+          const count = badge(item.id);
+          return (
+            <button
+              className={clsx(view === item.id && "active")}
+              key={item.id}
+              onClick={() => onView(item.id)}
+              type="button"
+            >
+              <Icon size={16} />
+              <span>{item.label}</span>
+              {count !== null && <em>{count}</em>}
+            </button>
+          );
+        })}
+      </nav>
+
+      <div className="chrome-actions">
+        <span className="privacy-status"><i /> On-device</span>
+        <button className="scan-button" disabled={scanning} onClick={onScan} type="button">
+          {scanning ? <RefreshCw className="spin" size={17} /> : <ScanLine size={17} />}
+          {scanning ? "Scanning safely" : "New scan"}
+        </button>
+      </div>
+    </header>
+  );
+}
+
+function StorageOrbit({ scan }: { scan: ScanResult }) {
+  const segments = scan.categories.reduce<{ end: number; values: string[] }>((result, item) => {
+    const start = result.end;
+    const end = start + (scan.totalBytes > 0 ? (item.totalBytes / scan.totalBytes) * 100 : 0);
+    return {
+      end,
+      values: [...result.values, `${categoryMeta[item.category].color} ${start}% ${end}%`],
+    };
+  }, { end: 0, values: [] }).values;
+  const ring = segments.length > 0
+    ? `conic-gradient(from -35deg, ${segments.join(", ")})`
+    : "conic-gradient(#d9d5ca 0 100%)";
+
+  return (
+    <div className="storage-orbit" aria-label={`${formatBytes(scan.totalBytes)} reviewed locally`}>
+      <div className="orbit-ring" style={{ background: ring }}>
+        <div className="orbit-core">
+          <span>REVIEWED</span>
+          <strong>{formatBytes(scan.totalBytes)}</strong>
+          <small>{scan.totalFiles.toLocaleString()} files</small>
+        </div>
+      </div>
+      <span className="orbit-note note-duplicates"><Copy size={14} /> {formatBytes(scan.duplicateBytes)} duplicates</span>
+      <span className="orbit-note note-stale"><Clock3 size={14} /> {scan.staleFiles} stale</span>
+      <span className="orbit-note note-large"><HardDrive size={14} /> {scan.largeFiles} large</span>
+    </div>
+  );
 }
 
 function FolderCard({ folder, scan }: { folder: KnownFolder; scan: ScanResult }) {
   const related = scan.files.filter((file) => file.root.toLowerCase().includes(folder.label.toLowerCase()));
+  const isDemo = scan.id === "demo-scan";
   const demoCount = folder.id === "downloads" ? 742 : folder.id === "desktop" ? 318 : 224;
   const demoSize = (folder.id === "downloads" ? 4.2 : folder.id === "desktop" ? 1.7 : 0.9) * 1024 ** 3;
-  const count = scan.id === "demo-scan" ? demoCount : related.length;
-  const size = scan.id === "demo-scan" ? demoSize : related.reduce((sum, file) => sum + file.size, 0);
+  const count = isDemo ? demoCount : related.length;
+  const size = isDemo ? demoSize : related.reduce((sum, file) => sum + file.size, 0);
   const reviewCandidates = related.filter((file) => file.isStale).length;
-  const reviewLabel = scan.id === "demo-scan"
-    ? folder.id === "downloads" ? "19 suggestions" : folder.id === "desktop" ? "8 suggestions" : "Looks tidy"
-    : reviewCandidates > 0 ? `${reviewCandidates} review candidates` : "Looks tidy";
-  return <article className="folder-card"><span className="folder-icon"><Folder size={23} fill="currentColor" /></span><div className="folder-copy"><div><strong>{folder.label}</strong><span>{count.toLocaleString()} files</span></div><small>{folder.path}</small></div><div className="folder-size"><strong>{formatBytes(size)}</strong><span>{reviewLabel}</span></div><button aria-label={`More options for ${folder.label}`} type="button"><MoreHorizontal size={19} /></button></article>;
+  const reviewLabel = isDemo
+    ? folder.id === "downloads" ? "19 ideas" : folder.id === "desktop" ? "8 ideas" : "clear"
+    : reviewCandidates > 0 ? `${reviewCandidates} ideas` : "clear";
+
+  return (
+    <article className="place-card">
+      <span className="place-icon"><Folder size={20} fill="currentColor" /></span>
+      <div className="place-copy">
+        <strong>{folder.label}</strong>
+        <small>{folder.path}</small>
+      </div>
+      <div className="place-count"><strong>{count.toLocaleString()}</strong><small>files</small></div>
+      <div className="place-size"><strong>{formatBytes(size)}</strong><small>{reviewLabel}</small></div>
+      <ArrowUpRight size={17} />
+    </article>
+  );
 }
 
-function Overview({ scan, folders, onScan, onReview }: { scan: ScanResult | null; folders: KnownFolder[]; onScan: () => void; onReview: () => void }) {
-  if (!scan) {
-    return <section className="panel view-panel empty-workspace"><span><ScanLine size={26} /></span><h2>Choose folders to begin</h2><p>FileNest has not scanned any files. Select only the folders you want reviewed; nothing changes during a scan.</p><button className="primary-button" onClick={onScan} type="button">Select folders</button></section>;
-  }
-  const maxCategory = Math.max(...scan.categories.map((item) => item.totalBytes), 1);
+function CategoryCabinet({ scan }: { scan: ScanResult }) {
+  return (
+    <section className="category-cabinet">
+      <div className="cabinet-head">
+        <span>THE CABINET</span>
+        <strong>What lives here</strong>
+        <small>Grouped by file type, not opened or uploaded.</small>
+      </div>
+      <div className="cabinet-list">
+        {scan.categories.slice(0, 5).map((item) => {
+          const meta = categoryMeta[item.category];
+          const Icon = meta.icon;
+          return (
+            <div className="cabinet-row" key={item.category}>
+              <span style={{ color: meta.color }}><Icon size={16} /></span>
+              <strong>{meta.label}</strong>
+              <i><b style={{ background: meta.color, width: `${Math.max((item.totalBytes / Math.max(scan.totalBytes, 1)) * 100, 4)}%` }} /></i>
+              <small>{formatBytes(item.totalBytes)}</small>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function EmptyOverview({ onScan }: { onScan: () => void }) {
+  return (
+    <section className="empty-workspace empty-overview">
+      <div className="empty-illustration" aria-hidden="true">
+        <span><FolderOpen size={30} /></span>
+        <i />
+        <i />
+      </div>
+      <span className="section-kicker">A CLEAN START</span>
+      <h2>Choose folders to begin</h2>
+      <p>FileNest has not scanned any files. Select only the places you want reviewed; scanning is read-only and nothing is moved.</p>
+      <button className="primary-button" onClick={onScan} type="button"><FolderOpen size={17} /> Select folders</button>
+      <small className="empty-promise"><LockKeyhole size={13} /> No account · no upload · no automatic deletion</small>
+    </section>
+  );
+}
+
+function Overview({
+  scan,
+  folders,
+  onScan,
+  onReview,
+}: {
+  scan: ScanResult | null;
+  folders: KnownFolder[];
+  onScan: () => void;
+  onReview: () => void;
+}) {
+  if (!scan) return <EmptyOverview onScan={onScan} />;
+
+  const isDemo = scan.id === "demo-scan";
   const stalePackages = scan.files.filter((file) => file.isStale && (file.category === "installer" || file.category === "archive")).length;
   const looseDocuments = scan.files.filter((file) => file.category === "document" && file.relativePath.split(/[\\/]/).filter(Boolean).length === 1).length;
-  const isDemo = scan.id === "demo-scan";
-  return <>
-    <section className="stats-grid">
-      <StatCard icon={HardDrive} label="SPACE REVIEWED" value={formatBytes(scan.totalBytes)} note={`${scan.totalFiles.toLocaleString()} files indexed locally`} tone="#5576db" />
-      <StatCard icon={Copy} label="DUPLICATE SPACE" value={formatBytes(scan.duplicateBytes)} note={`${scan.duplicateGroups.length} exact duplicate groups`} tone="#e59a48" />
-      <StatCard icon={Clock3} label="STALE FILES" value={scan.staleFiles.toString()} note="Untouched for at least 180 days" tone="#b86bca" />
-      <StatCard icon={ShieldCheck} label="SAFETY STATUS" value="Protected" note="Preview and undo are required" tone="#319a78" />
-    </section>
 
-    <section className="content-grid">
-      <div className="panel folders-panel">
-        <div className="panel-heading"><div><span className="eyebrow">SCAN LOCATIONS</span><h2>Your everyday folders</h2></div><button className="text-button" type="button">Manage folders <ArrowRight size={15} /></button></div>
-        <div className="folder-list">{folders.map((folder) => <FolderCard folder={folder} scan={scan} key={folder.id} />)}</div>
-      </div>
+  return (
+    <div className="overview-layout">
+      <section className="overview-hero">
+        <div className="hero-copy">
+          <span className="chapter-label">01 · YOUR FILE LANDSCAPE</span>
+          <h2>Everything in view.<br /><em>Nothing changed.</em></h2>
+          <p>FileNest mapped the folders you chose and kept every byte exactly where it was.</p>
+          <div className="hero-actions">
+            <button className="primary-button" onClick={onReview} type="button">
+              <Sparkles size={17} /> Build a tidy-up plan
+            </button>
+            <button className="quiet-button" onClick={onScan} type="button">
+              Scan somewhere else <ArrowRight size={15} />
+            </button>
+          </div>
+          <div className="trust-line">
+            <span><ShieldCheck size={15} /> Read-only scan</span>
+            <span><Leaf size={15} /> Local metadata</span>
+            <span><RotateCcw size={15} /> Verified undo</span>
+          </div>
+        </div>
+        <StorageOrbit scan={scan} />
+      </section>
 
-      <div className="panel storage-panel">
-        <div className="panel-heading"><div><span className="eyebrow">STORAGE MIX</span><h2>What is using space</h2></div><button className="icon-button" aria-label="Storage options" type="button"><MoreHorizontal size={18} /></button></div>
-        <div className="storage-total"><strong>{formatBytes(scan.totalBytes)}</strong><span>across selected folders</span></div>
-        <div className="stacked-bar" aria-label="Storage composition">{scan.categories.map((item) => <span key={item.category} style={{ background: categoryMeta[item.category].color, width: `${Math.max((item.totalBytes / scan.totalBytes) * 100, 2)}%` }} />)}</div>
-        <div className="category-list">{scan.categories.slice(0, 5).map((item) => { const meta = categoryMeta[item.category]; const Icon = meta.icon; return <div className="category-row" key={item.category}><span className="category-icon" style={{ color: meta.color, background: `${meta.color}15` }}><Icon size={16} /></span><div><strong>{meta.label}</strong><small>{item.fileCount.toLocaleString()} files</small></div><span className="mini-bar"><i style={{ background: meta.color, width: `${(item.totalBytes / maxCategory) * 100}%` }} /></span><b>{formatBytes(item.totalBytes)}</b></div>; })}</div>
-      </div>
-    </section>
+      <section className="insight-ribbon" aria-label="Scan summary">
+        <article><span>01</span><div><strong>{formatBytes(scan.duplicateBytes)}</strong><small>repeated bytes worth reviewing</small></div></article>
+        <article><span>02</span><div><strong>{scan.staleFiles}</strong><small>files quiet for at least 180 days</small></div></article>
+        <article><span>03</span><div><strong>{scan.issues.length || "None"}</strong><small>{scan.issues.length ? "scan notes, without stopping" : "scan issues found"}</small></div></article>
+        <article className="protected-note"><ShieldCheck size={20} /><div><strong>Protected</strong><small>approval required for every move</small></div></article>
+      </section>
 
-    <section className="panel opportunity-panel">
-      <div className="opportunity-callout"><span><Sparkles size={21} /></span><div><strong>Build a safe cleanup plan</strong><p>Review duplicate copies, old installers, archives, and loose files before any move. Nothing will be deleted.</p></div><button className="primary-button" onClick={onReview} type="button">{isDemo ? "Review 12 suggestions" : "Build cleanup plan"} <ArrowRight size={16} /></button></div>
-      <div className="opportunity-items">
-        <div><span className="op-icon amber"><Copy size={18} /></span><p><strong>{formatBytes(scan.duplicateBytes)} in exact duplicates</strong><small>Content verified with BLAKE3, not filenames</small></p><ChevronRight size={18} /></div>
-        <div><span className="op-icon purple"><Archive size={18} /></span><p><strong>{isDemo ? 21 : stalePackages} old installers and archives</strong><small>Move to a dated review folder</small></p><ChevronRight size={18} /></div>
-        <div><span className="op-icon blue"><FileText size={18} /></span><p><strong>{isDemo ? 46 : looseDocuments} loose documents</strong><small>Group by type without renaming</small></p><ChevronRight size={18} /></div>
-      </div>
-    </section>
-  </>;
+      <section className="home-grid">
+        <div className="places-panel">
+          <div className="section-heading">
+            <div><span className="section-kicker">SELECTED PLACES</span><h3>The folders you invited in</h3></div>
+            <button className="round-button" aria-label="Scan another folder" onClick={onScan} type="button"><ArrowUpRight size={18} /></button>
+          </div>
+          <div className="places-list">
+            {folders.map((folder) => <FolderCard folder={folder} scan={scan} key={folder.id} />)}
+          </div>
+        </div>
+
+        <div className="review-column">
+          <section className="review-card">
+            <div className="review-card-top"><span><Sparkles size={18} /></span><small>READY WHEN YOU ARE</small></div>
+            <strong>A gentler cleanup queue.</strong>
+            <p>Suggestions are moves into a review folder, never silent deletion.</p>
+            <div className="review-facts">
+              <span><Copy size={16} /><b>{formatBytes(scan.duplicateBytes)}</b><small>exact duplicates</small></span>
+              <span><Archive size={16} /><b>{isDemo ? 21 : stalePackages}</b><small>old packages</small></span>
+              <span><FileText size={16} /><b>{isDemo ? 46 : looseDocuments}</b><small>loose documents</small></span>
+            </div>
+            <button onClick={onReview} type="button">{isDemo ? "Review 12 ideas" : "Open cleanup plan"}<ArrowRight size={16} /></button>
+          </section>
+          <CategoryCabinet scan={scan} />
+        </div>
+      </section>
+    </div>
+  );
 }
 
 function Duplicates({ scan }: { scan: ScanResult | null }) {
+  const [expandedHash, setExpandedHash] = useState<string | null>(null);
+
   if (!scan) {
-    return <section className="panel view-panel empty-workspace"><span><Copy size={26} /></span><h2>No scan available</h2><p>Run a selected-folder scan before reviewing exact duplicate groups.</p></section>;
+    return (
+      <section className="empty-workspace">
+        <span className="empty-icon"><Copy size={27} /></span>
+        <span className="section-kicker">NOTHING TO COMPARE YET</span>
+        <h2>No scan available</h2>
+        <p>Run a selected-folder scan before reviewing exact duplicate groups.</p>
+      </section>
+    );
   }
-  return <section className="panel view-panel"><div className="panel-heading"><div><span className="eyebrow">CONTENT VERIFIED</span><h2>Exact duplicate groups</h2><p>Files are grouped only when their full BLAKE3 content hash matches.</p></div><span className="safe-pill"><ShieldCheck size={15} /> No automatic deletion</span></div><div className="duplicate-list">{scan.duplicateGroups.map((group, index) => <article className="duplicate-card" key={group.hash}><div className="duplicate-number">{index + 1}</div><div className="duplicate-main"><div><strong>{leaf(group.files[0])}</strong><span>{group.files.length} identical copies · {formatBytes(group.size)} each</span></div><div className="duplicate-paths">{group.files.slice(0, 3).map((file) => <span key={file}><Check size={14} />{file}</span>)}</div></div><div className="reclaim"><span>Potentially recoverable</span><strong>{formatBytes(group.reclaimableBytes)}</strong><button type="button">Review copies <ChevronRight size={16} /></button></div></article>)}</div></section>;
+
+  return (
+    <section className="tool-surface duplicate-workspace">
+      <div className="surface-heading">
+        <div><span className="section-kicker">CONTENT VERIFIED</span><h2>Exact duplicate groups</h2><p>Files appear together only when their full BLAKE3 content hash matches.</p></div>
+        <span className="safety-chip"><ShieldCheck size={15} /> No automatic deletion</span>
+      </div>
+      <div className="duplicate-list">
+        {scan.duplicateGroups.length === 0 ? (
+          <div className="empty-inline"><Check size={25} /><strong>No exact duplicates found</strong><span>The selected folders do not contain repeated file content.</span></div>
+        ) : scan.duplicateGroups.map((group, index) => {
+          const expanded = expandedHash === group.hash;
+          const visiblePaths = expanded ? group.files : group.files.slice(0, 2);
+          return (
+            <article className="duplicate-card" key={group.hash}>
+              <div className="duplicate-index"><span>{String(index + 1).padStart(2, "0")}</span><Copy size={18} /></div>
+              <div className="duplicate-main">
+                <div><strong>{leaf(group.files[0])}</strong><span>{group.files.length} identical copies · {formatBytes(group.size)} each</span></div>
+                <div className="duplicate-paths">{visiblePaths.map((file) => <span key={file}><Check size={14} />{file}</span>)}</div>
+              </div>
+              <div className="reclaim">
+                <span>Reviewable copy space</span>
+                <strong>{formatBytes(group.reclaimableBytes)}</strong>
+                {group.files.length > 2 && (
+                  <button
+                    aria-expanded={expanded}
+                    onClick={() => setExpandedHash(expanded ? null : group.hash)}
+                    type="button"
+                  >
+                    {expanded ? "Show fewer paths" : `Show all ${group.files.length} paths`} <ChevronRight size={16} />
+                  </button>
+                )}
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
 }
 
 export function Dashboard() {
@@ -207,28 +455,20 @@ export function Dashboard() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    void Promise.all([
-      getKnownFolders(),
-      getLatestScan(),
-      getSettings(),
-      listActivity(),
-    ]).then(([known, latest, savedSettings, entries]) => {
-      if (known.length) setFolders(known);
-      if (latest) setScan(latest);
-      setSettings(savedSettings);
-      setActivity(entries);
-    }).catch(() => undefined);
+    void Promise.all([getKnownFolders(), getLatestScan(), getSettings(), listActivity()])
+      .then(([known, latest, savedSettings, entries]) => {
+        if (known.length) setFolders(known);
+        if (latest) setScan(latest);
+        setSettings(savedSettings);
+        setActivity(entries);
+      })
+      .catch(() => undefined);
   }, []);
 
-  const lastScan = useMemo(() => scan ? new Date(scan.completedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "Not scanned", [scan]);
-  const title: Record<View, string> = {
-    overview: "Your files, finally under control",
-    duplicates: "Duplicate review",
-    cleanup: "Cleanup plan",
-    activity: "Activity and undo",
-    search: "Search your local index",
-    settings: "Safety settings",
-  };
+  const lastScan = useMemo(
+    () => scan ? new Date(scan.completedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "Not scanned",
+    [scan],
+  );
 
   const startScan = async () => {
     setError(null);
@@ -336,20 +576,55 @@ export function Dashboard() {
     }
   };
 
-  return <div className="app-shell">
-    <Sidebar view={view} onView={setView} scan={scan} plan={plan} />
-    <main className="workspace">
-      <header className="topbar"><button className="menu-button" aria-label="Open navigation" type="button"><Menu size={20} /></button><div><span className="eyebrow">PRIVATE FILE WORKSPACE</span><h1>{title[view]}</h1></div><div className="topbar-actions"><span className="local-pill"><span /> Local only</span><span className="last-scan"><RefreshCw size={14} /> Last scan {lastScan}</span><button className="scan-button" disabled={scanning} onClick={() => void startScan()} type="button">{scanning ? <RefreshCw className="spin" size={17} /> : <ScanLine size={17} />}{scanning ? "Scanning safely..." : "Scan folders"}</button></div></header>
-      {error && <div className="error-banner"><CircleAlert size={18} /><span>{error}</span><button onClick={() => setError(null)} aria-label="Dismiss error" type="button"><X size={16} /></button></div>}
-      <div className="page-content">
-        {view === "overview" && <Overview scan={scan} folders={folders} onScan={() => void startScan()} onReview={() => setView("cleanup")} />}
-        {view === "duplicates" && <Duplicates scan={scan} />}
-        {view === "cleanup" && <CleanupWorkspace key={plan?.id ?? "empty-plan"} plan={plan} busy={working} report={report} onBuild={buildPlan} onExecute={executePlan} />}
-        {view === "activity" && <ActivityWorkspace entries={activity} busyId={undoing} onUndo={undo} />}
-        {view === "search" && <SearchWorkspace busy={working} hits={searchHits} onSearch={runSearch} />}
-        {view === "settings" && <SettingsWorkspace key={`${settings.staleDays}-${settings.largeFileThreshold}-${settings.includeHidden}`} initial={settings} busy={working} onSave={persistSettings} onClearHistory={clearHistory} />}
-      </div>
-      <footer><span><Monitor size={14} /> All analysis happens on this computer</span><span>FileNest 0.1.0 · Protected mode</span></footer>
-    </main>
-  </div>;
+  const page = viewCopy[view];
+
+  return (
+    <div className="app-shell">
+      <AppChrome
+        view={view}
+        scan={scan}
+        plan={plan}
+        scanning={scanning}
+        onView={setView}
+        onScan={() => void startScan()}
+      />
+
+      <main className="workspace">
+        <section className="page-intro">
+          <div>
+            <span className="section-kicker">{page.eyebrow}</span>
+            <h1>{page.title}</h1>
+            <p>{page.description}</p>
+          </div>
+          <div className="scan-meta">
+            <span><RefreshCw size={14} /> Last scan</span>
+            <strong>{lastScan}</strong>
+          </div>
+        </section>
+
+        {error && (
+          <div className="error-banner" role="alert">
+            <CircleAlert size={18} />
+            <span>{error}</span>
+            <button onClick={() => setError(null)} aria-label="Dismiss error" type="button"><X size={16} /></button>
+          </div>
+        )}
+
+        <div className="page-content">
+          {view === "overview" && <Overview scan={scan} folders={folders} onScan={() => void startScan()} onReview={() => setView("cleanup")} />}
+          {view === "duplicates" && <Duplicates scan={scan} />}
+          {view === "cleanup" && <CleanupWorkspace key={plan?.id ?? "empty-plan"} plan={plan} busy={working} report={report} onBuild={buildPlan} onExecute={executePlan} />}
+          {view === "activity" && <ActivityWorkspace entries={activity} busyId={undoing} onUndo={undo} />}
+          {view === "search" && <SearchWorkspace busy={working} hits={searchHits} onSearch={runSearch} />}
+          {view === "settings" && <SettingsWorkspace key={`${settings.staleDays}-${settings.largeFileThreshold}-${settings.includeHidden}`} initial={settings} busy={working} onSave={persistSettings} onClearHistory={clearHistory} />}
+        </div>
+      </main>
+
+      <footer className="app-footer">
+        <span><Monitor size={13} /> FileNest 0.1.1</span>
+        <span><LockKeyhole size={13} /> No upload or telemetry client</span>
+        <span>Local engine ready <i /></span>
+      </footer>
+    </div>
+  );
 }

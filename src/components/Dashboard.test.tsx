@@ -2,9 +2,9 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { clearLocalHistory, getLatestScan, isDesktopRuntime, saveSettings } from "../lib/bridge";
 import { demoFolders, demoScan } from "../lib/demo";
 import { demoJournal, demoPlan, demoSearchHits, demoSettings } from "../lib/demoOperational";
-import { clearLocalHistory, getLatestScan, isDesktopRuntime, saveSettings } from "../lib/bridge";
 import { Dashboard } from "./Dashboard";
 
 vi.mock("../lib/bridge", () => ({
@@ -28,6 +28,13 @@ vi.mock("../lib/bridge", () => ({
   undoOperation: vi.fn(async () => ({ ...demoJournal[0], status: "reverted" })),
 }));
 
+async function renderDashboard() {
+  await act(async () => {
+    render(<Dashboard />);
+    await Promise.resolve();
+  });
+}
+
 describe("Dashboard", () => {
   afterEach(() => {
     vi.mocked(isDesktopRuntime).mockReturnValue(false);
@@ -38,47 +45,47 @@ describe("Dashboard", () => {
     vi.mocked(isDesktopRuntime).mockReturnValue(true);
     vi.mocked(getLatestScan).mockResolvedValueOnce(null);
 
-    await act(async () => {
-      render(<Dashboard />);
-      await Promise.resolve();
-    });
+    await renderDashboard();
 
     expect(screen.getByRole("heading", { name: "Choose folders to begin" })).toBeInTheDocument();
     expect(screen.queryByText("6.8 GB")).not.toBeInTheDocument();
   });
 
-  it("shows local-only storage insights and navigates to duplicate review", async () => {
+  it("shows a distinct local-first home and navigates to duplicate review", async () => {
     const user = userEvent.setup();
-    render(<Dashboard />);
+    await renderDashboard();
 
-    expect(screen.getByText("Your files, finally under control")).toBeInTheDocument();
-    expect(screen.getByText("Private by design")).toBeInTheDocument();
-    expect(screen.getByText("1.4 GB")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "A calmer home for everything you keep." })).toBeInTheDocument();
+    expect(screen.getByText("On-device")).toBeInTheDocument();
+    expect(screen.getAllByText("1.4 GB").length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole("button", { name: /duplicates/i }));
 
     expect(screen.getByRole("heading", { name: "Exact duplicate groups" })).toBeInTheDocument();
     expect(screen.getByText("No automatic deletion")).toBeInTheDocument();
+
+    await user.click(screen.getAllByRole("button", { name: "Show all 4 paths" })[0]);
+    expect(screen.getByText("Desktop\\Old\\product-shoot-final.zip")).toBeInTheDocument();
   });
 
-  it("runs a selected-folder scan and returns to the overview", async () => {
+  it("runs a selected-folder scan and returns to the home view", async () => {
     const user = userEvent.setup();
-    render(<Dashboard />);
-    await user.click(screen.getByRole("button", { name: /cleanup plan/i }));
+    await renderDashboard();
+    await user.click(screen.getByRole("button", { name: "Plan" }));
     expect(screen.getByRole("heading", { name: /build a cleanup plan/i })).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Scan folders" }));
+    await user.click(screen.getByRole("button", { name: "New scan" }));
 
     await waitFor(() => {
-      expect(screen.getByText("Your files, finally under control")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "A calmer home for everything you keep." })).toBeInTheDocument();
     });
     expect(screen.queryByText("No automatic deletion")).not.toBeInTheDocument();
   });
 
   it("builds an explicit plan and executes only approved moves", async () => {
     const user = userEvent.setup();
-    render(<Dashboard />);
-    await user.click(screen.getByRole("button", { name: /cleanup plan/i }));
+    await renderDashboard();
+    await user.click(screen.getByRole("button", { name: "Plan" }));
     await user.click(screen.getByRole("button", { name: "Create cleanup plan" }));
 
     expect(await screen.findByText("0 files will be deleted")).toBeInTheDocument();
@@ -89,9 +96,9 @@ describe("Dashboard", () => {
 
   it("searches the local filename index", async () => {
     const user = userEvent.setup();
-    render(<Dashboard />);
+    await renderDashboard();
 
-    await user.click(screen.getByRole("button", { name: /search files/i }));
+    await user.click(screen.getByRole("button", { name: "Find" }));
     await user.click(screen.getByRole("button", { name: /^search$/i }));
 
     expect((await screen.findAllByText("Invoices-2025.pdf")).length).toBe(2);
@@ -100,9 +107,9 @@ describe("Dashboard", () => {
 
   it("persists safety settings through the desktop bridge", async () => {
     const user = userEvent.setup();
-    render(<Dashboard />);
+    await renderDashboard();
 
-    await user.click(screen.getByRole("button", { name: /safety settings/i }));
+    await user.click(screen.getByRole("button", { name: "Settings" }));
     await user.click(screen.getByRole("button", { name: /save settings/i }));
 
     await waitFor(() => expect(saveSettings).toHaveBeenCalledWith(demoSettings));
@@ -111,9 +118,9 @@ describe("Dashboard", () => {
   it("clears local metadata only after confirmation", async () => {
     const user = userEvent.setup();
     const confirmation = vi.spyOn(window, "confirm").mockReturnValue(true);
-    render(<Dashboard />);
+    await renderDashboard();
 
-    await user.click(screen.getByRole("button", { name: /safety settings/i }));
+    await user.click(screen.getByRole("button", { name: "Settings" }));
     await user.click(screen.getByRole("button", { name: /clear history/i }));
 
     await waitFor(() => expect(clearLocalHistory).toHaveBeenCalled());
@@ -123,9 +130,9 @@ describe("Dashboard", () => {
 
   it("offers integrity-checked undo from the activity journal", async () => {
     const user = userEvent.setup();
-    render(<Dashboard />);
+    await renderDashboard();
 
-    await user.click(screen.getByRole("button", { name: /activity & undo/i }));
+    await user.click(screen.getByRole("button", { name: "History" }));
     await user.click(screen.getAllByRole("button", { name: /^undo$/i })[0]);
 
     expect((await screen.findAllByText("Move successfully undone")).length).toBe(2);

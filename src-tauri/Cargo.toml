@@ -1,6 +1,6 @@
 [package]
 name = "filenest"
-version = "0.1.0"
+version = "0.1.1"
 description = "Privacy-first, reversible desktop file organization"
 authors = ["Zaid Al Asali"]
 edition = "2024"

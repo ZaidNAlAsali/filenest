@@ -63,7 +63,7 @@ export function CleanupWorkspace({
   );
 
   if (!plan) {
-    return <section className="panel view-panel empty-workspace"><span><SlidersHorizontal size={25} /></span><h2>Build a cleanup plan from your latest scan</h2><p>FileNest will calculate safe move suggestions. Nothing changes until you review and approve individual actions.</p><button className="primary-button" disabled={busy} onClick={() => void onBuild()} type="button">Create cleanup plan</button></section>;
+    return <section className="panel view-panel empty-workspace"><span><SlidersHorizontal size={25} /></span><h2>Build a cleanup plan from your latest scan</h2><p>FileNest will calculate safe move suggestions. Nothing changes until you review and approve individual actions.</p><button className="primary-button" disabled={busy} onClick={() => void onBuild()} type="button">Create cleanup plan</button><div className="empty-steps" aria-label="Cleanup plan process"><span><b>1</b><strong>FileNest suggests</strong><small>Moves only, never deletes</small></span><span><b>2</b><strong>You choose</strong><small>Approve individual actions</small></span><span><b>3</b><strong>Every move is journaled</strong><small>Eligible changes can be undone</small></span></div></section>;
   }
 
   const toggle = (id: string) => setSelected((current) =>

@@ -6,6 +6,21 @@ FileNest turns cluttered Downloads, Desktop, and Documents folders into a review
 
 ![FileNest overview](docs/screenshots/filenest-overview.png)
 
+<details>
+<summary><strong>View the complete interface gallery</strong></summary>
+
+| Exact duplicate review | Explicit cleanup approval |
+| --- | --- |
+| ![FileNest exact duplicate review](docs/screenshots/filenest-duplicates.png) | ![FileNest cleanup plan](docs/screenshots/filenest-cleanup-plan.png) |
+| Integrity-checked undo history | Local filename and path search |
+| ![FileNest activity and undo](docs/screenshots/filenest-history.png) | ![FileNest local search](docs/screenshots/filenest-search.png) |
+| Safety settings and local-history controls | |
+| ![FileNest safety settings](docs/screenshots/filenest-settings.png) | |
+
+All screenshots use fictional browser-demo data under `C:\Users\Demo`; the packaged desktop starts empty and never presents demo findings as local scan results.
+
+</details>
+
 ## Why FileNest exists
 
 Most cleanup utilities optimize for aggressive deletion. That is the wrong default for personal files. FileNest optimizes for trust:
@@ -130,7 +145,7 @@ CI runs on Windows and verifies:
 - Synthetic benchmark smoke test
 - Tauri NSIS installer build and artifact upload
 
-The local 0.1.0 release verification passed **20 Rust tests** and **8 frontend tests**. Frontend coverage measured **93.10% of lines**. Tauri command wrappers and rare filesystem failure branches keep aggregate Rust coverage lower, so no blanket backend coverage claim is made.
+The local 0.1.1 release verification passed **20 Rust tests** and **8 frontend tests**. Frontend coverage measured **93.33% of lines**. Tauri command wrappers and rare filesystem failure branches keep aggregate Rust coverage lower, so no blanket backend coverage claim is made.
 
 ## Repository map
 

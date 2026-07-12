@@ -56,10 +56,10 @@ The remaining warnings cannot be removed without replacing or patching upstream 
 
 The NSIS installer was produced successfully and installed into an isolated temporary directory. The installed application launched with a responsive window titled `FileNest`; silent uninstall removed the test installation.
 
-Artifact evidence for the locally built 0.1.0 installer:
+Artifact evidence for the locally built 0.1.1 installer:
 
-- Size: 2,938,879 bytes
-- SHA-256: `5ce29a3bf3cc879ccb93a53086b50dc91a4739543ab7b5dc3f279c8d667296e8`
+- Size: 2,939,625 bytes
+- SHA-256: `6d2d0b9c69b31ccc9bfff82a766f2b65ce8f737f8fcd591a05c9cc8c1f9d515b`
 - Authenticode: not signed
 
 The hash is specific to that local build and is not claimed for later CI or release artifacts.
