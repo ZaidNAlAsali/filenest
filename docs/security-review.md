@@ -58,8 +58,8 @@ The NSIS installer was produced successfully and installed into an isolated temp
 
 Artifact evidence for the locally built 0.1.0 installer:
 
-- Size: 2,940,415 bytes
-- SHA-256: `50a4084f949082c4e0ef8a00bc7f9ab4642a4c3b423c4e93bf8bf0730cc99802`
+- Size: 2,939,404 bytes
+- SHA-256: `34c25518b348c9d0c959e0a2757ea43a1ede02624f3d840a6b24ae3e0830db1e`
 - Authenticode: not signed
 
 The hash is specific to that local build and is not claimed for later CI or release artifacts.
