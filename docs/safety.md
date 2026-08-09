@@ -28,18 +28,20 @@ File contents are read locally for categorization metadata and exact hashing. Fi
 
 FileNest itself does not initiate uploads or telemetry. Reading OneDrive or another synchronized folder can still hydrate placeholders, and moves inside such folders can be propagated by that provider.
 
-The local SQLite database contains absolute paths and filenames. It resides in the platform application-data directory and is excluded from Git. FileNest retains at most 20 scan snapshots and provides a confirmed **Clear history** action for scan, search, plan, and journal metadata; that action never touches personal files.
+The FileNest application has no network client. Separately, its NSIS installer may download Microsoft's WebView2 bootstrapper when the WebView2 Runtime prerequisite is absent.
+
+The local SQLite database contains absolute paths and filenames. It resides in the platform application-data directory and is excluded from Git. FileNest retains at most 20 scan snapshots and provides a confirmed **Clear scan data** action for scan, search, and plan metadata; the operation journal is retained so outstanding moves remain undoable, and the action never touches personal files.
 
 ## Path and traversal controls
 
-- Selected roots are canonicalized.
+- Selected roots are canonicalized and exact duplicates are scanned once; overlapping parent/child roots are rejected.
 - Scanner link following is disabled.
 - Traversal stays on the selected filesystem.
 - Hidden and Windows system attributes are excluded by default.
 - Source paths are canonicalized again at execution time.
 - Parent-directory components are rejected in planned destinations.
 - Existing destination ancestors are canonicalized to detect links or junctions that escape the approved root.
-- The operation engine checks for a destination conflict immediately before moving.
+- The operation engine checks for a destination conflict immediately before moving, and the Windows move call atomically refuses replacement even if the destination appears during that check.
 
 These checks reduce accidental and crafted path escapes. They do not eliminate every time-of-check/time-of-use race against a malicious process with the same user permissions.
 

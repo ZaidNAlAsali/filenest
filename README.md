@@ -42,7 +42,7 @@ Most cleanup utilities optimize for aggressive deletion. That is the wrong defau
 - Streaming BLAKE3 hashing only for same-size duplicate candidates
 - Parallel exact-duplicate verification
 - SQLite scan snapshots, settings, operation journal, and Unicode FTS5 search
-- User-confirmed clearing of scan, search, plan, and journal metadata without touching personal files
+- User-confirmed clearing of scan, search, and plan metadata without touching personal files; operation journals remain available for undo
 - Explicit cleanup-plan selection
 - Crash-aware pending-operation recovery
 - Windows same-volume atomic moves; cross-volume actions are refused rather than emulated with a risky copy/delete sequence
@@ -104,6 +104,8 @@ npm run tauri build -- --bundles nsis
 
 The unsigned development installer is generated under `src-tauri/target/release/bundle/nsis/`. Windows code signing is intentionally not claimed or configured in this repository.
 
+The FileNest application has no network client. If Microsoft Edge WebView2 Runtime is absent, the NSIS installer may download Microsoft's WebView2 bootstrapper so it can install that prerequisite.
+
 ## Reproducible benchmark
 
 ```bash
@@ -145,7 +147,7 @@ CI runs on Windows and verifies:
 - Synthetic benchmark smoke test
 - Tauri NSIS installer build and artifact upload
 
-The local 0.1.1 release verification passed **20 Rust tests** and **8 frontend tests**. Frontend coverage measured **93.33% of lines**. Tauri command wrappers and rare filesystem failure branches keep aggregate Rust coverage lower, so no blanket backend coverage claim is made.
+The 2026-08-09 local verification passed **26 Rust tests** and **13 frontend tests**. Frontend coverage was not rerun for this focused repair; an earlier run measured **93.33% of lines**. Tauri command wrappers and rare filesystem failure branches keep aggregate Rust coverage lower, so no blanket backend coverage claim is made.
 
 ## Repository map
 

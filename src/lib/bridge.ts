@@ -125,7 +125,7 @@ export async function saveSettings(settings: AppSettings): Promise<void> {
   return invoke<void>("save_settings", { settings });
 }
 
-export async function clearLocalHistory(): Promise<void> {
+export async function clearLocalScanData(): Promise<void> {
   if (!isDesktopRuntime()) return;
-  return invoke<void>("clear_local_history");
+  return invoke<void>("clear_local_scan_data");
 }

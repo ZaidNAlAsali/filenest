@@ -2,14 +2,14 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { clearLocalHistory, getLatestScan, isDesktopRuntime, saveSettings } from "../lib/bridge";
+import { clearLocalScanData, getLatestScan, isDesktopRuntime, saveSettings } from "../lib/bridge";
 import { demoFolders, demoScan } from "../lib/demo";
 import { demoJournal, demoPlan, demoSearchHits, demoSettings } from "../lib/demoOperational";
 import { Dashboard } from "./Dashboard";
 
 vi.mock("../lib/bridge", () => ({
   chooseFolders: vi.fn(async () => demoScan.roots),
-  clearLocalHistory: vi.fn(async () => undefined),
+  clearLocalScanData: vi.fn(async () => undefined),
   createCleanupPlan: vi.fn(async () => demoPlan),
   executeCleanupPlan: vi.fn(async (planId: string, actionIds: string[]) => ({
     planId,
@@ -37,6 +37,7 @@ async function renderDashboard() {
 
 describe("Dashboard", () => {
   afterEach(() => {
+    vi.clearAllMocks();
     vi.mocked(isDesktopRuntime).mockReturnValue(false);
     vi.mocked(getLatestScan).mockResolvedValue(demoScan);
   });
@@ -49,6 +50,20 @@ describe("Dashboard", () => {
 
     expect(screen.getByRole("heading", { name: "Choose folders to begin" })).toBeInTheDocument();
     expect(screen.queryByText("6.8 GB")).not.toBeInTheDocument();
+  });
+
+  it("surfaces desktop initialization failures", async () => {
+    const user = userEvent.setup();
+    vi.mocked(isDesktopRuntime).mockReturnValue(true);
+    vi.mocked(getLatestScan).mockRejectedValueOnce(new Error("database unavailable"));
+
+    await renderDashboard();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "FileNest could not initialize local data: database unavailable",
+    );
+    await user.click(screen.getByRole("button", { name: "History" }));
+    expect(screen.getByText("Move completed")).toBeInTheDocument();
   });
 
   it("shows a distinct local-first home and navigates to duplicate review", async () => {
@@ -89,6 +104,7 @@ describe("Dashboard", () => {
     await user.click(screen.getByRole("button", { name: "Create cleanup plan" }));
 
     expect(await screen.findByText("0 files will be deleted")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Select all 3" }));
     await user.click(screen.getByRole("button", { name: /execute 3 approved moves/i }));
 
     expect(await screen.findByRole("heading", { level: 2, name: "Activity and undo" })).toBeInTheDocument();
@@ -115,16 +131,19 @@ describe("Dashboard", () => {
     await waitFor(() => expect(saveSettings).toHaveBeenCalledWith(demoSettings));
   });
 
-  it("clears local metadata only after confirmation", async () => {
+  it("clears scan metadata only after confirmation and keeps undo history", async () => {
     const user = userEvent.setup();
     const confirmation = vi.spyOn(window, "confirm").mockReturnValue(true);
     await renderDashboard();
 
     await user.click(screen.getByRole("button", { name: "Settings" }));
-    await user.click(screen.getByRole("button", { name: /clear history/i }));
+    await user.click(screen.getByRole("button", { name: "Clear scan data" }));
 
-    await waitFor(() => expect(clearLocalHistory).toHaveBeenCalled());
+    await waitFor(() => expect(clearLocalScanData).toHaveBeenCalled());
+    expect(confirmation).toHaveBeenCalledWith(expect.stringContaining("Activity and undo records will be kept"));
     expect(screen.getByRole("heading", { name: "Choose folders to begin" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "History" }));
+    expect(screen.getByText("Move completed")).toBeInTheDocument();
     confirmation.mockRestore();
   });
 

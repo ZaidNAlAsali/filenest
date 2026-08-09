@@ -36,7 +36,7 @@ import {
 
 import {
   chooseFolders,
-  clearLocalHistory,
+  clearLocalScanData,
   createCleanupPlan,
   executeCleanupPlan,
   getKnownFolders,
@@ -455,14 +455,20 @@ export function Dashboard() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    void Promise.all([getKnownFolders(), getLatestScan(), getSettings(), listActivity()])
+    void Promise.allSettled([getKnownFolders(), getLatestScan(), getSettings(), listActivity()])
       .then(([known, latest, savedSettings, entries]) => {
-        if (known.length) setFolders(known);
-        if (latest) setScan(latest);
-        setSettings(savedSettings);
-        setActivity(entries);
-      })
-      .catch(() => undefined);
+        if (known.status === "fulfilled" && known.value.length) setFolders(known.value);
+        if (latest.status === "fulfilled" && latest.value) setScan(latest.value);
+        if (savedSettings.status === "fulfilled") setSettings(savedSettings.value);
+        if (entries.status === "fulfilled") setActivity(entries.value);
+
+        const failures = [known, latest, savedSettings, entries]
+          .filter((result) => result.status === "rejected")
+          .map((result) => result.reason instanceof Error ? result.reason.message : String(result.reason));
+        if (failures.length > 0) {
+          setError(`FileNest could not initialize local data: ${failures.join("; ")}`);
+        }
+      });
   }, []);
 
   const lastScan = useMemo(
@@ -557,16 +563,15 @@ export function Dashboard() {
     }
   };
 
-  const clearHistory = async () => {
-    if (!window.confirm("Clear FileNest's local scan, search, plan, and operation history? Personal files will not be changed.")) return;
+  const clearScanData = async () => {
+    if (!window.confirm("Clear FileNest's local scan snapshots, search index, and cleanup plans? Activity and undo records will be kept. Personal files will not be changed.")) return;
     setError(null);
     setWorking(true);
     try {
-      await clearLocalHistory();
+      await clearLocalScanData();
       setScan(null);
       setPlan(null);
       setReport(null);
-      setActivity([]);
       setSearchHits([]);
       setView("overview");
     } catch (reason) {
@@ -616,7 +621,7 @@ export function Dashboard() {
           {view === "cleanup" && <CleanupWorkspace key={plan?.id ?? "empty-plan"} plan={plan} busy={working} report={report} onBuild={buildPlan} onExecute={executePlan} />}
           {view === "activity" && <ActivityWorkspace entries={activity} busyId={undoing} onUndo={undo} />}
           {view === "search" && <SearchWorkspace busy={working} hits={searchHits} onSearch={runSearch} />}
-          {view === "settings" && <SettingsWorkspace key={`${settings.staleDays}-${settings.largeFileThreshold}-${settings.includeHidden}`} initial={settings} busy={working} onSave={persistSettings} onClearHistory={clearHistory} />}
+          {view === "settings" && <SettingsWorkspace key={`${settings.staleDays}-${settings.largeFileThreshold}-${settings.includeHidden}`} initial={settings} busy={working} onSave={persistSettings} onClearScanData={clearScanData} />}
         </div>
       </main>
 
