@@ -18,33 +18,26 @@ use crate::{
     },
 };
 
+const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
+const FILE_ATTRIBUTE_SYSTEM: u32 = 0x4;
+
 pub fn scan(request: ScanRequest) -> Result<ScanResult> {
     validate_request(&request)?;
+    let roots = normalize_roots(&request.roots)?;
     let started_at = Utc::now();
     let stale_cutoff = SystemTime::now()
         .checked_sub(Duration::from_secs(u64::from(request.stale_days) * 86_400))
         .unwrap_or(SystemTime::UNIX_EPOCH);
     let mut files = Vec::new();
     let mut issues = Vec::new();
-    let mut roots = Vec::new();
 
-    for requested_root in &request.roots {
-        let root = requested_root.canonicalize().map_err(|_| {
-            FileNestError::InvalidRequest("A selected folder is unavailable".to_string())
-        })?;
-        if !root.is_dir() {
-            return Err(FileNestError::InvalidRequest(
-                "Every scan root must be a folder".to_string(),
-            ));
-        }
-        roots.push(root.clone());
-
-        let walker = WalkDir::new(&root)
+    for root in &roots {
+        let walker = WalkDir::new(root)
             .follow_links(false)
             .same_file_system(true)
             .min_depth(1)
             .into_iter()
-            .filter_entry(|entry| request.include_hidden || !entry_is_hidden(entry));
+            .filter_entry(|entry| entry_is_included(entry, request.include_hidden));
 
         for entry in walker {
             let entry = match entry {
@@ -61,7 +54,7 @@ pub fn scan(request: ScanRequest) -> Result<ScanResult> {
                 continue;
             }
             match file_record(
-                &root,
+                root,
                 entry.path(),
                 stale_cutoff,
                 request.large_file_threshold,
@@ -120,6 +113,38 @@ fn validate_request(request: &ScanRequest) -> Result<()> {
         ));
     }
     Ok(())
+}
+
+fn normalize_roots(requested_roots: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    let mut roots = Vec::with_capacity(requested_roots.len());
+    for requested_root in requested_roots {
+        let root = requested_root.canonicalize().map_err(|_| {
+            FileNestError::InvalidRequest("A selected folder is unavailable".to_string())
+        })?;
+        if !root.is_dir() {
+            return Err(FileNestError::InvalidRequest(
+                "Every scan root must be a folder".to_string(),
+            ));
+        }
+        if !roots.contains(&root) {
+            roots.push(root);
+        }
+    }
+
+    for (index, root) in roots.iter().enumerate() {
+        if roots
+            .iter()
+            .skip(index + 1)
+            .any(|other| root.starts_with(other) || other.starts_with(root))
+        {
+            return Err(FileNestError::InvalidRequest(
+                "Selected scan roots cannot overlap; choose either a parent folder or its child"
+                    .to_string(),
+            ));
+        }
+    }
+
+    Ok(roots)
 }
 
 fn file_record(
@@ -252,29 +277,52 @@ pub fn categorize(extension: Option<&str>) -> FileCategory {
     }
 }
 
-fn entry_is_hidden(entry: &DirEntry) -> bool {
-    entry
+fn entry_is_included(entry: &DirEntry, include_hidden: bool) -> bool {
+    let attributes = entry
         .metadata()
-        .map(|metadata| path_is_hidden(entry.path(), &metadata))
-        .unwrap_or(false)
+        .ok()
+        .map(|metadata| file_attributes(&metadata));
+    should_include_entry(
+        include_hidden,
+        has_dot_hidden_name(entry.path()),
+        attributes,
+    )
 }
 
 fn path_is_hidden(path: &Path, metadata: &fs::Metadata) -> bool {
-    let dot_hidden = path
-        .file_name()
+    has_dot_hidden_name(path) || file_attributes(metadata) & FILE_ATTRIBUTE_HIDDEN != 0
+}
+
+fn has_dot_hidden_name(path: &Path) -> bool {
+    path.file_name()
         .and_then(|name| name.to_str())
-        .is_some_and(|name| name.starts_with('.'));
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        const HIDDEN_OR_SYSTEM: u32 = 0x2 | 0x4;
-        dot_hidden || metadata.file_attributes() & HIDDEN_OR_SYSTEM != 0
+        .is_some_and(|name| name.starts_with('.'))
+}
+
+fn should_include_entry(
+    include_hidden: bool,
+    dot_hidden: bool,
+    file_attributes: Option<u32>,
+) -> bool {
+    let Some(file_attributes) = file_attributes else {
+        return true;
+    };
+    if file_attributes & FILE_ATTRIBUTE_SYSTEM != 0 {
+        return false;
     }
-    #[cfg(not(windows))]
-    {
-        let _ = metadata;
-        dot_hidden
-    }
+    include_hidden || !(dot_hidden || file_attributes & FILE_ATTRIBUTE_HIDDEN != 0)
+}
+
+#[cfg(windows)]
+fn file_attributes(metadata: &fs::Metadata) -> u32 {
+    use std::os::windows::fs::MetadataExt;
+    metadata.file_attributes()
+}
+
+#[cfg(not(windows))]
+fn file_attributes(metadata: &fs::Metadata) -> u32 {
+    let _ = metadata;
+    0
 }
 
 #[cfg(test)]
@@ -331,6 +379,102 @@ mod tests {
 
         assert_eq!(result.total_files, 1);
         assert_eq!(result.files[0].name, "visible.txt");
+    }
+
+    #[test]
+    fn attribute_policy_never_admits_windows_system_entries() {
+        assert!(!should_include_entry(
+            false,
+            false,
+            Some(FILE_ATTRIBUTE_HIDDEN)
+        ));
+        assert!(!should_include_entry(
+            false,
+            false,
+            Some(FILE_ATTRIBUTE_SYSTEM)
+        ));
+
+        assert!(should_include_entry(
+            true,
+            false,
+            Some(FILE_ATTRIBUTE_HIDDEN)
+        ));
+        assert!(!should_include_entry(
+            true,
+            false,
+            Some(FILE_ATTRIBUTE_SYSTEM)
+        ));
+        assert!(!should_include_entry(
+            true,
+            false,
+            Some(FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)
+        ));
+    }
+
+    #[test]
+    fn metadata_errors_do_not_prune_entries_or_directory_subtrees() {
+        assert!(should_include_entry(false, false, None));
+        assert!(should_include_entry(true, false, None));
+    }
+
+    #[test]
+    fn exact_duplicate_roots_are_scanned_once() {
+        let directory = tempdir().unwrap();
+        fs::write(directory.path().join("only.txt"), b"one physical file").unwrap();
+        let mut scan_request = request(directory.path());
+        scan_request.roots.push(directory.path().to_path_buf());
+
+        let result = scan(scan_request).unwrap();
+
+        assert_eq!(result.roots.len(), 1);
+        assert_eq!(result.total_files, 1);
+        assert!(result.duplicate_groups.is_empty());
+    }
+
+    #[test]
+    fn rejects_parent_then_child_roots() {
+        let directory = tempdir().unwrap();
+        let child = directory.path().join("child");
+        fs::create_dir(&child).unwrap();
+        let mut scan_request = request(directory.path());
+        scan_request.roots.push(child);
+
+        let error = scan(scan_request).unwrap_err();
+
+        assert!(matches!(error, FileNestError::InvalidRequest(_)));
+        assert!(error.to_string().contains("cannot overlap"));
+    }
+
+    #[test]
+    fn rejects_child_then_parent_roots() {
+        let directory = tempdir().unwrap();
+        let child = directory.path().join("child");
+        fs::create_dir(&child).unwrap();
+        let mut scan_request = request(&child);
+        scan_request.roots.push(directory.path().to_path_buf());
+
+        let error = scan(scan_request).unwrap_err();
+
+        assert!(matches!(error, FileNestError::InvalidRequest(_)));
+        assert!(error.to_string().contains("cannot overlap"));
+    }
+
+    #[test]
+    fn accepts_disjoint_roots() {
+        let directory = tempdir().unwrap();
+        let first = directory.path().join("first");
+        let second = directory.path().join("second");
+        fs::create_dir(&first).unwrap();
+        fs::create_dir(&second).unwrap();
+        fs::write(first.join("first.txt"), b"first").unwrap();
+        fs::write(second.join("second.txt"), b"second").unwrap();
+        let mut scan_request = request(&first);
+        scan_request.roots.push(second);
+
+        let result = scan(scan_request).unwrap();
+
+        assert_eq!(result.roots.len(), 2);
+        assert_eq!(result.total_files, 2);
     }
 
     #[test]

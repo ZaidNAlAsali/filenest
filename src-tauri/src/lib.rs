@@ -145,10 +145,10 @@ fn save_settings(
 }
 
 #[tauri::command]
-fn clear_local_history(state: State<'_, AppState>) -> std::result::Result<(), String> {
+fn clear_local_scan_data(state: State<'_, AppState>) -> std::result::Result<(), String> {
     state
         .store
-        .clear_history()
+        .clear_scan_data()
         .map_err(|error| error.to_string())?;
     *state.latest_scan.write() = None;
     Ok(())
@@ -184,7 +184,7 @@ pub fn run() {
             undo_cleanup_operation,
             get_settings,
             save_settings,
-            clear_local_history
+            clear_local_scan_data
         ])
         .run(tauri::generate_context!())
         .expect("error while running FileNest");

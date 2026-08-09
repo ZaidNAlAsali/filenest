@@ -202,15 +202,52 @@ fn move_same_volume(source: &Path, destination: &Path) -> Result<()> {
             FileNestError::InvalidRequest("The destination has no parent folder".to_string())
         })?;
         fs::create_dir_all(parent)?;
-        fs::rename(source, destination).map_err(|error| {
-            if error.raw_os_error() == Some(17) {
-                FileNestError::InvalidRequest(
-                    "Cross-volume moves are not supported because FileNest will not risk a non-atomic delete".to_string(),
-                )
-            } else {
-                FileNestError::Io(error)
-            }
-        })
+        atomic_move_no_replace(source, destination)
+    }
+}
+
+#[cfg(windows)]
+fn atomic_move_no_replace(source: &Path, destination: &Path) -> Result<()> {
+    use std::{iter, os::windows::ffi::OsStrExt};
+    use windows_sys::Win32::{
+        Foundation::{ERROR_ALREADY_EXISTS, ERROR_FILE_EXISTS, ERROR_NOT_SAME_DEVICE},
+        Storage::FileSystem::MoveFileExW,
+    };
+
+    fn wide_path(path: &Path) -> Result<Vec<u16>> {
+        let mut wide = path.as_os_str().encode_wide().collect::<Vec<_>>();
+        if wide.contains(&0) {
+            return Err(FileNestError::InvalidRequest(
+                "A move path contains an invalid null character".to_string(),
+            ));
+        }
+        wide.extend(iter::once(0));
+        Ok(wide)
+    }
+
+    let source = wide_path(source)?;
+    let destination = wide_path(destination)?;
+    // No MOVEFILE_REPLACE_EXISTING or MOVEFILE_COPY_ALLOWED: Windows enforces
+    // both the no-overwrite and same-volume invariants in the move itself.
+    let moved = unsafe { MoveFileExW(source.as_ptr(), destination.as_ptr(), 0) };
+    if moved != 0 {
+        return Ok(());
+    }
+
+    let error = std::io::Error::last_os_error();
+    match error.raw_os_error() {
+        Some(code)
+            if code == ERROR_ALREADY_EXISTS as i32 || code == ERROR_FILE_EXISTS as i32 =>
+        {
+            Err(FileNestError::Conflict(
+                "The destination is occupied".to_string(),
+            ))
+        }
+        Some(code) if code == ERROR_NOT_SAME_DEVICE as i32 => Err(FileNestError::InvalidRequest(
+            "Cross-volume moves are not supported because FileNest will not risk a non-atomic delete"
+                .to_string(),
+        )),
+        _ => Err(FileNestError::Io(error)),
     }
 }
 
@@ -473,15 +510,16 @@ mod tests {
         assert!(!action.destination.exists());
     }
 
+    #[cfg(windows)]
     #[test]
-    fn same_volume_move_refuses_an_occupied_destination() {
+    fn native_windows_move_never_replaces_an_occupied_destination() {
         let directory = tempdir().unwrap();
         let source = directory.path().join("source.txt");
         let destination = directory.path().join("destination.txt");
         fs::write(&source, b"source").unwrap();
         fs::write(&destination, b"destination").unwrap();
 
-        let error = move_same_volume(&source, &destination).unwrap_err();
+        let error = atomic_move_no_replace(&source, &destination).unwrap_err();
 
         assert!(matches!(error, FileNestError::Conflict(_)));
         assert_eq!(fs::read(&source).unwrap(), b"source");

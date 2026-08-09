@@ -520,6 +520,14 @@ button:focus-visible, input:focus-visible { outline: 3px solid rgba(64, 94, 209,
 /* Cleanup plan */
 .result-banner { margin: 15px 23px 0; padding: 12px 14px; display: flex; align-items: center; gap: 9px; color: var(--green); background: #e7f3ec; border: 1px solid #bad6c8; border-radius: 12px; font-size: 9px; }
 .result-banner.warning { color: #8f5c19; background: #fff1d6; border-color: #e5c994; }
+.plan-approval-bar { margin: 14px 23px 2px; padding: 10px 13px; display: flex; align-items: center; gap: 16px; border: 1px solid var(--line); border-radius: 12px; background: #f3efe6; }
+.plan-approval-bar > div:first-child { flex: 1; }
+.plan-approval-bar strong, .plan-approval-bar small { display: block; }
+.plan-approval-bar strong { font-size: 9px; }
+.plan-approval-bar small { margin-top: 3px; color: var(--muted); font-size: 7.5px; }
+.plan-approval-bar > div:last-child { display: flex; gap: 13px; }
+.plan-approval-bar .quiet-button { padding: 5px 0; color: var(--cobalt); border-bottom-color: #8f9bd1; font-size: 8px; }
+.plan-approval-bar .quiet-button:disabled { opacity: .45; cursor: not-allowed; }
 .plan-list { padding: 8px 18px; }
 .plan-row { width: 100%; display: grid; grid-template-columns: 25px 40px minmax(0, 1fr) 75px 19px; align-items: center; gap: 12px; padding: 13px 10px; border: 1px solid transparent; border-bottom-color: var(--line); border-radius: 12px; color: inherit; background: transparent; text-align: left; transition: background .15s ease, border .15s ease, transform .15s ease; }
 .plan-row:hover { background: #f1eee5; transform: translateX(2px); }
@@ -570,6 +578,9 @@ button:focus-visible, input:focus-visible { outline: 3px solid rgba(64, 94, 209,
 .secondary-button { border: 1.5px solid var(--ink); color: var(--ink); background: var(--white); border-radius: 10px; padding: 8px 10px; display: flex; align-items: center; gap: 7px; font-weight: 720; font-size: 9px; box-shadow: 2px 2px 0 var(--line-strong); }
 .journal-status { align-self: start; padding: 6px 8px; border-radius: 999px; color: var(--green); background: #e5f2eb; text-align: center; font-size: 7.5px; font-weight: 700; }
 .journal-status.neutral { color: #69645c; background: #eeeae1; }
+.journal-status.failed { color: #a54535; background: #fae8e3; }
+.journal-actions { display: flex; flex-direction: column; align-items: stretch; gap: 7px; }
+.journal-actions .secondary-button { justify-content: center; }
 
 /* Settings */
 .settings-list { padding: 2px 23px; }
@@ -661,11 +672,11 @@ button:focus-visible, input:focus-visible { outline: 3px solid rgba(64, 94, 209,
   .surface-heading, .panel-heading { flex-direction: column; }
   .plan-row { grid-template-columns: 24px 36px minmax(0, 1fr) 18px; }
   .plan-row > b { display: none; }
-  .plan-footer, .settings-footer { align-items: stretch; flex-direction: column; }
+  .plan-approval-bar, .plan-footer, .settings-footer { align-items: stretch; flex-direction: column; }
   .search-results article { grid-template-columns: 38px minmax(0, 1fr) 58px; }
   .result-category { display: none; }
   .timeline-item { grid-template-columns: 38px minmax(0, 1fr); }
-  .timeline-item > button, .timeline-item > .journal-status { grid-column: 2; justify-self: start; }
+  .timeline-item > button, .timeline-item > .journal-status, .timeline-item > .journal-actions { grid-column: 2; justify-self: start; }
   .app-footer span:nth-child(2) { display: none; }
 }
 

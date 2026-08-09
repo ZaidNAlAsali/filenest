@@ -392,10 +392,9 @@ impl Store {
             .map(|settings| settings.unwrap_or_default())
     }
 
-    pub fn clear_history(&self) -> Result<()> {
+    pub fn clear_scan_data(&self) -> Result<()> {
         let mut connection = self.connection()?;
         let transaction = connection.transaction()?;
-        transaction.execute("DELETE FROM journal", [])?;
         transaction.execute("DELETE FROM plans", [])?;
         transaction.execute("DELETE FROM file_search", [])?;
         transaction.execute("DELETE FROM scans", [])?;
@@ -459,7 +458,7 @@ mod tests {
     use super::*;
     use crate::{
         model::{ScanRequest, SuggestionKind},
-        planner, scanner,
+        operations, planner, scanner,
     };
 
     #[test]
@@ -506,7 +505,7 @@ mod tests {
     }
 
     #[test]
-    fn clear_history_removes_local_metadata_without_touching_files() {
+    fn clear_scan_data_preserves_outstanding_undo_records() {
         let directory = tempdir().unwrap();
         let root = directory.path().join("files");
         fs::create_dir(&root).unwrap();
@@ -523,15 +522,19 @@ mod tests {
         store.save_scan(&scan).unwrap();
         let plan = planner::build_plan(&scan).unwrap();
         store.save_plan(&plan).unwrap();
-        if let Some(action) = plan.actions.first() {
-            store.create_journal(&plan.id, action).unwrap();
-        }
+        let action = plan.actions.first().unwrap();
+        let report =
+            operations::execute_plan(&store, &plan, std::slice::from_ref(&action.id)).unwrap();
 
-        store.clear_history().unwrap();
+        store.clear_scan_data().unwrap();
 
         assert!(store.latest_scan().unwrap().is_none());
-        assert!(store.list_journal(100).unwrap().is_empty());
+        assert_eq!(store.list_journal(100).unwrap().len(), 1);
         assert!(store.search("notes", 20).unwrap().is_empty());
+        assert!(store.load_plan(&plan.id).unwrap().is_none());
+
+        let reverted = operations::undo_operation(&store, &report.entries[0].id).unwrap();
+        assert_eq!(reverted.status, OperationStatus::Reverted);
         assert_eq!(fs::read(personal_file).unwrap(), b"personal notes");
     }
 

@@ -1,6 +1,6 @@
 # Security and dependency review
 
-Date: 2026-07-12
+Date: 2026-08-09
 
 ## Scope
 
@@ -19,11 +19,12 @@ The content security policy permits local application resources, Tauri IPC, and 
 The Rust operation engine verifies:
 
 - selected-root availability and canonical containment
+- exact-root deduplication and parent/child root-overlap rejection before traversal
 - canonical source containment
 - destination lexical containment
 - parent-traversal absence
 - nearest existing destination-ancestor containment
-- destination vacancy
+- destination vacancy, enforced by an atomic Windows no-replace move primitive as well as preflight
 - source type, size, and BLAKE3 identity
 - Windows same-volume rename enforcement; cross-volume actions are refused without copy/delete fallback
 - unchanged destination identity before undo
@@ -33,19 +34,19 @@ A pending SQLite journal row is written before mutation. Recovery leaves ambiguo
 
 ### Data minimization
 
-No telemetry, account, cloud storage, remote AI, HTTP client, or network API is configured. Operations in cloud-synchronized folders can still trigger provider-controlled hydration or synchronization. The public demo and screenshot use fictional `C:\Users\Demo` paths. Repository scans found no API keys, private-key blocks, personal absolute paths, or credential-like assignments.
+No telemetry, account, cloud storage, remote AI, HTTP client, or network API is configured in the FileNest application. The NSIS installer may download Microsoft's WebView2 bootstrapper if the WebView2 Runtime prerequisite is absent. Operations in cloud-synchronized folders can still trigger provider-controlled hydration or synchronization. The public demo and screenshot use fictional `C:\Users\Demo` paths. Repository scans found no API keys, private-key blocks, personal absolute paths, or credential-like assignments.
 
-Local filenames and absolute paths are sensitive metadata. At most 20 scan snapshots are retained; the settings UI can clear all scan snapshots, FTS rows, plans, and operation-journal metadata without touching personal files. The database remains in the per-user application-data directory and is excluded from source control.
+Local filenames and absolute paths are sensitive metadata. At most 20 scan snapshots are retained; the settings UI can clear scan snapshots, FTS rows, and plans without touching personal files. Operation-journal metadata is retained so completed moves remain undoable. The database remains in the per-user application-data directory and is excluded from source control.
 
 ## Dependency results
 
 ### npm
 
-`npm audit --audit-level=high` completed with zero vulnerabilities in the locked dependency graph.
+On 2026-08-09, safe transitive lock refreshes moved `brace-expansion` to 5.0.9, `nanoid` to 3.3.18, `postcss` to 8.5.26, and `undici` to 7.29.0. `npm ci` and `npm audit --audit-level=high` then completed with zero vulnerabilities in the locked dependency graph.
 
 ### Rust
 
-`cargo audit` completed without a vulnerability failure. It reported 17 allowed warnings:
+The 2026-07-12 `cargo audit` completed without a vulnerability failure. It reported 17 allowed warnings; that audit was not rerun as part of the 2026-08-09 focused repair:
 
 - Twelve unmaintained or unsound GTK/procedural-macro entries are not present in `cargo tree --target x86_64-pc-windows-msvc`; they come from non-Windows lockfile branches.
 - Five unmaintained `unic-*` crates remain transitive through Tauri 2.11.5 → `tauri-utils` → `urlpattern`.
@@ -73,7 +74,7 @@ A focused Rust, security/privacy, and recruiter-defensibility review was complet
 - keeping retryable undo conflicts eligible for another safe attempt
 - restoring legacy approved roots from saved plans during schema migration where evidence exists
 - documenting the current UTF-8 path-storage limitation for non-well-formed Windows UTF-16
-- adding user-confirmed local-history clearing and qualifying cloud-synchronization claims
+- adding user-confirmed scan-data clearing that preserves undo records, and qualifying cloud-synchronization claims
 
 ## Residual risks
 
